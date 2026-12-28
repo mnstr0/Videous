@@ -20,6 +20,7 @@ Item {
     signal savePlaylistRequested()
     signal settingsRequested()
     signal selectThemeRequested()
+    signal addSubtitleRequested()
     signal playlistRequested()
     signal toggleFullscreenRequested()
     signal exitFullscreenRequested()
@@ -107,6 +108,14 @@ Item {
         case "volumeUp": video.changeVolume(video.volume + Settings.volumeStep); break
         case "volumeDown": video.changeVolume(video.volume - Settings.volumeStep); break
         case "mute": video.toggleMute(); break
+        case "audioNext": video.changeAudioTrack(true); break
+        case "audioPrevious": video.changeAudioTrack(false); break
+        case "subtitleToggle": video.toggleSubtitles(); break
+        case "subtitleNext": video.changeSubtitleTrack(true); break
+        case "subtitlePrevious": video.changeSubtitleTrack(false); break
+        case "subtitleLater": video.changeSubtitleDelay(0.1); break
+        case "subtitleEarlier": video.changeSubtitleDelay(-0.1); break
+        case "addSubtitle": if (video.hasFile) { addSubtitleRequested() } break
         case "playlist": playlistRequested(); break
         case "nowPlaying": Settings.showNowPlaying = !Settings.showNowPlaying; break
         case "toggleFullscreen": toggleFullscreenRequested(); break

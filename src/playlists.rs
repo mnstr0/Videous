@@ -312,20 +312,6 @@ impl Playlists {
 	}
 }
 
-/// Dropped files arrive as `file://` addresses, others as plain paths.
-fn plain_paths(paths: Vec<String>) -> Vec<String> {
-	paths
-		.into_iter()
-		.filter_map(|path| {
-			if path.starts_with('/') {
-				Some(path)
-			} else {
-				m3u::path_from_url(&path)
-			}
-		})
-		.collect()
-}
-
 #[qobject(Singleton, Base = QListModel, ConvertToCamelCase)]
 impl Playlists {
 	qproperty!("names", Member = names, Notify = names_changed);
@@ -413,7 +399,7 @@ impl Playlists {
 	/// replaces what was there, and with `siblings` brings along its folder.
 	#[qslot]
 	fn open(&mut self, paths: Vec<String>, siblings: bool) {
-		let paths = plain_paths(paths);
+		let paths = m3u::plain_paths(paths);
 		self.opened += 1;
 		let opened = self.opened;
 		let window = self.get_thread_handle();
@@ -435,7 +421,7 @@ impl Playlists {
 	/// Adds files to the playlist on screen, before `row` or at the end (-1).
 	#[qslot]
 	fn add(&mut self, paths: Vec<String>, row: i32) {
-		let paths = plain_paths(paths);
+		let paths = m3u::plain_paths(paths);
 		let name = self.library.visible_list().name.clone();
 		let window = self.get_thread_handle();
 		std::thread::spawn(move || {
@@ -702,14 +688,5 @@ mod tests {
 		list.set_search("b.c".to_owned());
 		assert_eq!(summary(&list), "1 of 2 files");
 		assert_eq!(summary(&Playlist::default()), "");
-	}
-
-	#[test]
-	fn dropped_files_become_paths() {
-		let dropped = ["file:///a%20b.mkv", "/c.mkv", "https://example.com/d.mkv"];
-		assert_eq!(
-			plain_paths(dropped.map(str::to_owned).into()),
-			["/a b.mkv", "/c.mkv"]
-		);
 	}
 }

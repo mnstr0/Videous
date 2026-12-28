@@ -10,9 +10,11 @@ Rectangle {
     id: root
 
     required property Actions actions
+    required property MpvVideo video
     required property bool fullscreen
 
-    readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || viewMenu.visible
+    readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || audioMenu.visible
+                                     || subtitleMenu.visible || viewMenu.visible
 
     implicitHeight: 34
     color: Theme.background
@@ -115,11 +117,48 @@ Rectangle {
             ActionItem { actions: root.actions; actionName: "speedDown" }
             ActionItem { actions: root.actions; actionName: "speedReset" }
             AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "screenshot" }
+        }
+        TrackMenu {
+            id: audioMenu
+
+            title: "Audio"
+            video: root.video
+            tracks: root.video.audioTracks
+            onPicked: id => root.video.setAudioTrack(id)
+
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "audioNext" }
+            ActionItem { actions: root.actions; actionName: "audioPrevious" }
+            AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "volumeUp" }
             ActionItem { actions: root.actions; actionName: "volumeDown" }
             ActionItem { actions: root.actions; actionName: "mute" }
+        }
+        TrackMenu {
+            id: subtitleMenu
+
+            title: "Subtitles"
+            video: root.video
+            tracks: root.video.subtitleTracks
+            onPicked: id => root.video.setSubtitleTrack(id)
+
             AppMenuSeparator {}
-            ActionItem { actions: root.actions; actionName: "screenshot" }
+            ActionItem {
+                actions: root.actions
+                actionName: "addSubtitle"
+                enabled: root.video.hasFile
+            }
+            AppMenuSeparator {}
+            ActionItem {
+                actions: root.actions
+                actionName: "subtitleToggle"
+                ticked: root.video.hasFile ? root.video.subtitleTrack > 0 : Settings.showSubtitles
+            }
+            ActionItem { actions: root.actions; actionName: "subtitleNext" }
+            ActionItem { actions: root.actions; actionName: "subtitlePrevious" }
+            ActionItem { actions: root.actions; actionName: "subtitleEarlier" }
+            ActionItem { actions: root.actions; actionName: "subtitleLater" }
         }
         AppMenu {
             id: viewMenu

@@ -24,6 +24,10 @@ public:
 
     // Saves the picture on screen. mpv answers later with screenshotDone.
     Q_INVOKABLE void takeScreenshot();
+    // Loads a subtitle file and shows it. Answers with subtitleAdded.
+    Q_INVOKABLE void addSubtitle(const QString &path);
+    // "English" for "en" or "eng".
+    Q_INVOKABLE QString languageName(const QString &code) const;
 
 Q_SIGNALS:
     // One of mpv's values changed. `value` is undefined in QML when mpv has
@@ -33,6 +37,7 @@ Q_SIGNALS:
     void windowHiddenChanged();
     // `path` is empty if it failed.
     void screenshotDone(const QString &path);
+    void subtitleAdded(bool worked);
 
 private:
     bool m_windowHidden{false};

@@ -68,6 +68,32 @@ SettingsPage {
     }
 
     SettingsGroup {
+        title: "Seek bar"
+
+        SettingsRow {
+            title: "Preview pictures"
+            description: "Shows what the video looks like at the time under the mouse."
+
+            AppSwitch {
+                on: Settings.showPreview
+                onFlipped: on => Settings.showPreview = on
+            }
+        }
+        SettingsRow {
+            title: "Picture width"
+
+            AppNumber {
+                value: Settings.previewWidth
+                from: 100
+                to: 600
+                step: 20
+                unit: " px"
+                onPicked: value => Settings.previewWidth = value
+            }
+        }
+    }
+
+    SettingsGroup {
         title: "Files"
 
         SettingsRow {

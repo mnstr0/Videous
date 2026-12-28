@@ -48,6 +48,9 @@ pub struct Settings {
 	big_step: i32,
 	resume_position: bool,
 	pause_when_hidden: bool,
+	/// Show a small picture of the video above the seek bar.
+	show_preview: bool,
+	preview_width: i32,
 	// Playlist
 	show_playlist: bool,
 	show_now_playing: bool,
@@ -112,6 +115,8 @@ impl Settings {
 			big_step: 30,
 			resume_position: true,
 			pause_when_hidden: false,
+			show_preview: true,
+			preview_width: 240,
 			show_playlist: true,
 			show_now_playing: false,
 			playlist_side: "left".to_owned(),
@@ -144,6 +149,7 @@ impl Settings {
 		self.small_step = self.small_step.clamp(1, 600);
 		self.medium_step = self.medium_step.clamp(1, 600);
 		self.big_step = self.big_step.clamp(1, 600);
+		self.preview_width = self.preview_width.clamp(100, 600);
 		self.playlist_width = self.playlist_width.clamp(180, 1000);
 		self.volume = self.volume.clamp(0.0, 100.0);
 		self.volume_step = self.volume_step.clamp(1, 25);
@@ -215,6 +221,8 @@ impl Settings {
 	qproperty!("repeat", Member = repeat, Notify = changed);
 	qproperty!("shuffle", Member = shuffle, Notify = changed);
 	qproperty!("loadSiblings", Member = load_siblings, Notify = changed);
+	qproperty!("showPreview", Member = show_preview, Notify = changed);
+	qproperty!("previewWidth", Member = preview_width, Notify = changed);
 	qproperty!("volume", Member = volume, Notify = changed);
 	qproperty!("muted", Member = muted, Notify = changed);
 	qproperty!("volumeStep", Member = volume_step, Notify = changed);

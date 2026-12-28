@@ -23,6 +23,9 @@ const AUDIO: &[&str] = &[
 	"aiff", "aif", "ac3", "dts",
 ];
 const PLAYLIST: &[&str] = &["m3u", "m3u8"];
+const SUBTITLE: &[&str] = &[
+	"srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "ttml", "lrc",
+];
 
 /// A file in a playlist, and what is known about it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -96,11 +99,15 @@ impl Entry {
 
 /// Patterns such as `*.mkv` for every kind of file that can be opened.
 pub fn patterns() -> Vec<String> {
-	[VIDEO, AUDIO, PLAYLIST]
-		.concat()
-		.iter()
-		.map(|ending| format!("*.{ending}"))
-		.collect()
+	as_patterns(&[VIDEO, AUDIO, PLAYLIST].concat())
+}
+
+pub fn subtitle_patterns() -> Vec<String> {
+	as_patterns(SUBTITLE)
+}
+
+fn as_patterns(endings: &[&str]) -> Vec<String> {
+	endings.iter().map(|ending| format!("*.{ending}")).collect()
 }
 
 fn ends_with(path: &Path, endings: &[&str]) -> bool {
@@ -111,6 +118,10 @@ fn ends_with(path: &Path, endings: &[&str]) -> bool {
 
 fn is_media(path: &Path) -> bool {
 	ends_with(path, VIDEO) || ends_with(path, AUDIO)
+}
+
+pub fn is_subtitle(path: &str) -> bool {
+	ends_with(Path::new(path), SUBTITLE)
 }
 
 pub fn is_audio(path: &str) -> bool {

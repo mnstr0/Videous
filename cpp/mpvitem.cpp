@@ -5,6 +5,7 @@
 #include <MpvController>
 
 #include <QEvent>
+#include <QLocale>
 #include <QQuickWindow>
 
 using namespace Qt::StringLiterals;
@@ -27,12 +28,16 @@ static const QStringList OBSERVED{
     u"current-tracks/audio/codec"_s,
     u"audio-params/samplerate"_s,
     u"audio-params/hr-channels"_s,
+    u"track-list"_s,
+    u"sub-delay"_s,
+    u"video-params/aspect"_s,
     u"speed"_s,
     u"vo-configured"_s,
 };
 
-// Marks mpv's answer to a screenshot command.
+// These mark mpv's answers to our commands.
 static constexpr int SCREENSHOT_ID = 1;
+static constexpr int SUBTITLE_ID = 2;
 
 MpvItem::MpvItem(QQuickItem *parent)
     : MpvAbstractItem(parent)
@@ -58,6 +63,8 @@ MpvItem::MpvItem(QQuickItem *parent)
         if (event.reply_userdata == SCREENSHOT_ID) {
             const bool worked = event.error >= 0;
             Q_EMIT screenshotDone(worked ? data.toMap().value(u"filename"_s).toString() : QString());
+        } else if (event.reply_userdata == SUBTITLE_ID) {
+            Q_EMIT subtitleAdded(event.error >= 0);
         }
     });
 
@@ -99,4 +106,16 @@ bool MpvItem::eventFilter(QObject *object, QEvent *event)
 void MpvItem::takeScreenshot()
 {
     commandAsync({u"screenshot"_s}, SCREENSHOT_ID);
+}
+
+void MpvItem::addSubtitle(const QString &path)
+{
+    commandAsync({u"sub-add"_s, path, u"select"_s}, SUBTITLE_ID);
+}
+
+QString MpvItem::languageName(const QString &code) const
+{
+    // Files use codes such as "en", "eng" or "en-US".
+    const auto language = QLocale::codeToLanguage(code.section(u'-', 0, 0));
+    return language == QLocale::AnyLanguage ? code : QLocale::languageToString(language);
 }

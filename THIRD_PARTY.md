@@ -14,6 +14,7 @@ Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 | `src/qml/Main.qml` | `src/qml/Main.qml`, `src/qml/MpvVideo.qml`, `src/qml/Footer.qml` (full screen, hiding bars and cursor) |
 | `src/qml/MpvVideo.qml` | `src/qml/MpvVideo.qml`, `src/mpv/mpvitem.cpp` |
 | `src/qml/SeekBar.qml` | `src/qml/HProgressBar.qml` |
+| `src/qml/Preview.qml` | `src/mpv/mpvpreview.cpp` |
 | `src/m3u.rs` | `src/Playlist/m3uparser.cpp` |
 | `src/media.rs` | `src/Playlist/playlistmodel.cpp` (loading a folder) |
 | `src/playlist.rs` | `src/Playlist/playlistmodel.cpp`, `src/Playlist/playlistfilterproxymodel.cpp` |

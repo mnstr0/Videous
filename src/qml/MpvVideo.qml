@@ -30,6 +30,21 @@ MpvItem {
     property string channels: ""
 
     property real speed: 1
+    property real aspectRatio: 0
+    property real subtitleDelay: 0
+
+    // Everything in the file, as mpv describes it (see "track-list" in its manual).
+    property var tracks: []
+    readonly property var audioTracks: tracks.filter(track => track.type === "audio")
+    readonly property var subtitleTracks: tracks.filter(track => track.type === "sub")
+    // The number of the track in use, or 0 for none.
+    readonly property int audioTrack: audioTracks.find(track => track.selected)?.id ?? 0
+    readonly property int subtitleTrack: subtitleTracks.find(track => track.selected)?.id ?? 0
+    // Not true for music with a cover picture.
+    readonly property bool hasMovingPicture: tracks.some(track => track.type === "video" && track.selected
+                                                                  && !track.image && !track.albumart)
+    // The subtitles that were on before they were turned off in this file.
+    property int lastSubtitleTrack: 0
 
     // The open file, or empty.
     property string path: ""
@@ -54,6 +69,9 @@ MpvItem {
         case "width": videoWidth = value ?? 0; break
         case "height": videoHeight = value ?? 0; break
         case "container-fps": frameRate = value ?? 0; break
+        case "track-list": tracks = value ?? []; break
+        case "sub-delay": subtitleDelay = value ?? 0; break
+        case "video-params/aspect": aspectRatio = value ?? 0; break
         case "speed": speed = value ?? 1; break
         case "current-tracks/video/codec": videoCodec = value ?? ""; break
         case "current-tracks/audio/codec": audioCodec = value ?? ""; break
@@ -62,6 +80,7 @@ MpvItem {
         }
     }
     onPlaybackFailed: failed = true
+    onSubtitleAdded: worked => message(worked ? "Subtitle file added" : "This subtitle file could not be read")
     onScreenshotDone: path => message(path !== "" ? "Saved " + path : "The screenshot could not be saved")
 
     // Sent to mpv now and whenever the setting changes.
@@ -124,7 +143,9 @@ MpvItem {
         const start = Settings.resumePosition ? History.position(newPath) : 0
         // "pause=no" has to be sent along with the file. Sent on its own at the end
         // of the last file, mpv may pause again before it gets to this one.
-        const options = "pause=no,start=" + start + ",sid=" + (Settings.showSubtitles ? "auto" : "no")
+        // Tracks and timing chosen for the last file say nothing about this one.
+        lastSubtitleTrack = 0
+        const options = "aid=auto,sub-delay=0,pause=no,start=" + start + ",sid=" + (Settings.showSubtitles ? "auto" : "no")
         command(["loadfile", newPath, "replace", "-1", options])
         History.opened(newPath)
         if (start > 0) {
@@ -184,6 +205,84 @@ MpvItem {
     function toggleMute() : void {
         Settings.muted = !Settings.muted
         message(Settings.muted ? "Muted" : "Volume " + Settings.volume + "%")
+    }
+
+    // "2. English · Commentary · AC-3"
+    function trackLabel(track: var) : string {
+        const parts = []
+        if (track.lang) {
+            parts.push(languageName(track.lang))
+        }
+        if (track.title) {
+            parts.push(track.title)
+        }
+        if (track.codec && track.type === "audio") {
+            parts.push(track.codec.toUpperCase())
+        }
+        return track.id + ". " + (parts.length > 0 ? parts.join(" · ") : "Unnamed")
+    }
+
+    function trackName(list: var, id: int) : string {
+        const track = list.find(track => track.id === id)
+        return track ? trackLabel(track) : "Off"
+    }
+
+    function setAudioTrack(id: int) : void {
+        setProperty("aid", id > 0 ? id : "no")
+        message("Audio: " + trackName(audioTracks, id))
+    }
+
+    function setSubtitleTrack(id: int) : void {
+        if (id === 0) {
+            lastSubtitleTrack = subtitleTrack
+        }
+        setProperty("sid", id > 0 ? id : "no")
+        message("Subtitles: " + trackName(subtitleTracks, id))
+    }
+
+    // The next number after `id` in a list of tracks, or the one before.
+    function neighbor(ids: var, id: int, forward: bool) : int {
+        const place = ids.indexOf(id)
+        return ids[(place + (forward ? 1 : -1) + ids.length) % ids.length]
+    }
+
+    function changeAudioTrack(forward: bool) : void {
+        if (audioTracks.length > 0) {
+            setAudioTrack(neighbor(audioTracks.map(track => track.id), audioTrack, forward))
+        } else if (hasFile) {
+            message("This file has no sound")
+        }
+    }
+
+    // "Off" is one of the choices.
+    function changeSubtitleTrack(forward: bool) : void {
+        if (subtitleTracks.length > 0) {
+            setSubtitleTrack(neighbor([0, ...subtitleTracks.map(track => track.id)], subtitleTrack, forward))
+        } else if (hasFile) {
+            message("This file has no subtitles")
+        }
+    }
+
+    // Also counts for the files after this one.
+    function toggleSubtitles() : void {
+        const show = hasFile && subtitleTracks.length > 0 ? subtitleTrack === 0 : !Settings.showSubtitles
+        Settings.showSubtitles = show
+        if (subtitleTracks.length === 0) {
+            message(show ? "Subtitles on" : "Subtitles off")
+        } else if (show) {
+            setSubtitleTrack(lastSubtitleTrack > 0 ? lastSubtitleTrack : subtitleTracks[0].id)
+        } else {
+            setSubtitleTrack(0)
+        }
+    }
+
+    function changeSubtitleDelay(seconds: real) : void {
+        if (hasFile) {
+            // One decimal, so that 0.1 ten times is exactly 1.
+            const delay = Math.round((subtitleDelay + seconds) * 10) / 10
+            setProperty("sub-delay", delay)
+            message("Subtitles " + Math.abs(delay).toFixed(1) + " s " + (delay < 0 ? "earlier" : "later"))
+        }
     }
 
     function changeSpeed(value: real) : void {

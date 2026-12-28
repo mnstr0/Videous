@@ -91,6 +91,19 @@ impl Backend {
 		media::patterns()
 	}
 
+	#[qslot(qml_name = "subtitlePatterns")]
+	fn subtitle_patterns(&self) -> Vec<String> {
+		media::subtitle_patterns()
+	}
+
+	/// The subtitle files among some dropped files, as plain paths.
+	#[qslot(qml_name = "subtitlePaths")]
+	fn subtitle_paths(&self, dropped: Vec<String>) -> Vec<String> {
+		let mut paths = m3u::plain_paths(dropped);
+		paths.retain(|path| media::is_subtitle(path));
+		paths
+	}
+
 	/// A file's size as text, or nothing if it can't be read.
 	#[qslot(qml_name = "fileSize")]
 	fn file_size(&self, path: String) -> String {

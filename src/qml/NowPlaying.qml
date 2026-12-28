@@ -25,7 +25,8 @@ Rectangle {
         ["Picture", backend.formatDetails("", video.videoWidth, video.videoHeight, video.frameRate, "")],
         ["Decoder", video.videoCodec === "" ? "" : video.decoder === "no" ? "software" : video.decoder],
         ["Audio", backend.formatDetails("", 0, 0, 0, video.audioCodec)],
-        ["Sound", video.sampleRate > 0 ? video.channels + " · " + video.sampleRate / 1000 + " kHz" : ""]
+        ["Sound", video.sampleRate > 0 ? video.channels + " · " + video.sampleRate / 1000 + " kHz" : ""],
+        ["Subtitles", video.subtitleTrack > 0 ? video.trackName(video.subtitleTracks, video.subtitleTrack) : ""]
     ]
 
     color: Theme.background

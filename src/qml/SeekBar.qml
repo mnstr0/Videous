@@ -74,22 +74,49 @@ Rectangle {
                 id: hover
             }
 
-            // The time under the mouse.
+            // The time under the mouse, and what the video shows there.
             Rectangle {
-                readonly property real fraction: Math.max(0, Math.min(1, hover.point.position.x / slider.width))
+                id: bubble
 
-                visible: hover.hovered && slider.enabled
+                readonly property real fraction: slider.pressed ? slider.visualPosition
+                                                 : Math.max(0, Math.min(1, hover.point.position.x / slider.width))
+                readonly property bool hasPicture: Settings.showPreview && root.video.hasMovingPicture
+                                                   && root.video.aspectRatio > 0
+
+                visible: (hover.hovered || slider.pressed) && slider.enabled
                 x: Math.max(0, Math.min(slider.width - width, fraction * slider.width - width / 2))
                 y: -height - 6
-                width: hoverTime.implicitWidth + 12
-                height: hoverTime.implicitHeight + 8
+                width: (hasPicture ? preview.width : hoverTime.implicitWidth) + 12
+                height: hoverTime.implicitHeight + 8 + (hasPicture ? preview.height + 6 : 0)
                 color: Theme.background
                 border.color: Theme.border
 
+                Loader {
+                    id: preview
+
+                    // Tall videos get a narrower picture instead of a huge one.
+                    readonly property real pictureHeight: Math.min(Settings.previewWidth / Math.max(root.video.aspectRatio, 0.1),
+                                                                   Settings.previewWidth)
+
+                    x: 6
+                    y: 6
+                    width: Math.round(pictureHeight * root.video.aspectRatio)
+                    height: Math.round(pictureHeight)
+                    // Nothing is loaded before the mouse is over the bar.
+                    active: bubble.hasPicture && (bubble.visible || item !== null)
+                    sourceComponent: Preview {
+                        path: root.video.path
+                        time: bubble.fraction * slider.to
+                    }
+                }
                 Text {
                     id: hoverTime
 
-                    anchors.centerIn: parent
+                    anchors {
+                        horizontalCenter: parent.horizontalCenter
+                        bottom: parent.bottom
+                        bottomMargin: 4
+                    }
                     text: root.backend.formatTime(parent.fraction * slider.to)
                     color: Theme.text
                     font.family: Theme.monoFontFamily

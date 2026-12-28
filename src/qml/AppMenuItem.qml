@@ -37,7 +37,8 @@ MenuItem {
         AppIcon {
             anchors {
                 verticalCenter: parent.verticalCenter
-                right: parent.right
+                right: keyLabel.left
+                rightMargin: root.keys === "" ? 0 : 8
             }
             visible: root.subMenu !== null || root.ticked
             icon: root.ticked ? "check" : "chevron-right"

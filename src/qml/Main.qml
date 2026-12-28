@@ -87,6 +87,15 @@ ApplicationWindow {
         }
     }
 
+    // Files dropped on the video. Subtitles are added to the open file.
+    function dropFiles(paths: list<string>) : void {
+        const subtitles = player.hasFile ? backend.subtitlePaths(paths) : []
+        subtitles.forEach(path => player.addSubtitle(path))
+        if (paths.length > subtitles.length) {
+            openPaths(paths)
+        }
+    }
+
     function openPaths(paths: list<string>) : void {
         message = ""
         Playlists.open(paths, Settings.loadSiblings)
@@ -232,6 +241,10 @@ ApplicationWindow {
             }
             fileDialog.showSave("Save a Copy", Playlists.names[Playlists.visibleIndex] + ".m3u8")
         }
+        onAddSubtitleRequested: {
+            fileDialog.whenDone = paths => paths.forEach(path => player.addSubtitle(path))
+            fileDialog.show("Add Subtitle File", "Subtitles", root.backend.subtitlePatterns())
+        }
         onPlaylistRequested: root.togglePlaylist()
         onSettingsRequested: settingsPopup.open()
         onSelectThemeRequested: settingsPopup.selectTheme()
@@ -330,7 +343,7 @@ ApplicationWindow {
                 DropArea {
                     anchors.fill: parent
                     onEntered: drag => drag.accepted = drag.hasUrls
-                    onDropped: drop => root.openPaths(drop.urls.map(url => url.toString()))
+                    onDropped: drop => root.dropFiles(drop.urls.map(url => url.toString()))
                 }
 
                 MouseArea {
@@ -438,6 +451,7 @@ ApplicationWindow {
 
                     width: parent.width
                     actions: appActions
+                    video: player
                     fullscreen: root.fullscreen
                 }
                 ControlBar {
