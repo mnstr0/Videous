@@ -608,6 +608,8 @@ dependencies = [
  "cc",
  "libc",
  "qtbridge",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

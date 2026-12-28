@@ -4,6 +4,9 @@
 
 #include <MpvController>
 
+#include <QEvent>
+#include <QQuickWindow>
+
 using namespace Qt::StringLiterals;
 
 // The mpv values QML is told about (see "Properties" in mpv's manual).
@@ -22,8 +25,12 @@ static const QStringList OBSERVED{
     u"container-fps"_s,
     u"current-tracks/video/codec"_s,
     u"current-tracks/audio/codec"_s,
+    u"speed"_s,
     u"vo-configured"_s,
 };
+
+// Marks mpv's answer to a screenshot command.
+static constexpr int SCREENSHOT_ID = 1;
 
 MpvItem::MpvItem(QQuickItem *parent)
     : MpvAbstractItem(parent)
@@ -45,14 +52,49 @@ MpvItem::MpvItem(QQuickItem *parent)
         }
     });
 
+    connect(mpvController(), &MpvController::asyncReply, this, [this](const QVariant &data, const mpv_event &event) {
+        if (event.reply_userdata == SCREENSHOT_ID) {
+            const bool worked = event.error >= 0;
+            Q_EMIT screenshotDone(worked ? data.toMap().value(u"filename"_s).toString() : QString());
+        }
+    });
+
+    // Look at the window's events too (see eventFilter).
+    connect(this, &QQuickItem::windowChanged, this, [this](QQuickWindow *window) {
+        if (window) {
+            window->installEventFilter(this);
+        }
+    });
+
     for (const QString &name : OBSERVED) {
         observeProperty(name, MPV_FORMAT_NODE);
     }
 
     // "libmpv" makes mpv draw inside our window instead of opening its own.
     setProperty(u"vo"_s, u"libmpv"_s);
-    setProperty(u"hwdec"_s, u"nvdec"_s);
     // Stay on the last frame at the end instead of closing the file.
     setProperty(u"keep-open"_s, u"always"_s);
     setProperty(u"audio-client-name"_s, u"videous"_s);
+}
+
+bool MpvItem::isWindowHidden() const
+{
+    return m_windowHidden;
+}
+
+bool MpvItem::eventFilter(QObject *object, QEvent *event)
+{
+    if (event->type() == QEvent::Expose && object == window()) {
+        const bool hidden = !window()->isExposed();
+        if (hidden != m_windowHidden) {
+            m_windowHidden = hidden;
+            Q_EMIT windowHiddenChanged();
+        }
+    }
+    return MpvAbstractItem::eventFilter(object, event);
+}
+
+void MpvItem::takeScreenshot()
+{
+    commandAsync({u"screenshot"_s}, SCREENSHOT_ID);
 }

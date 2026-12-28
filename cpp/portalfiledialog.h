@@ -22,10 +22,12 @@ public:
 
     // `patterns` are file name patterns such as "*.mkv".
     Q_INVOKABLE void show(const QString &title, const QString &filterName, const QStringList &patterns);
+    // Asks for a folder instead of a file.
+    Q_INVOKABLE void showFolders(const QString &title);
 
 Q_SIGNALS:
     void openChanged();
-    // Full paths of the chosen files.
+    // Full paths of the chosen files, or of the folder.
     void accepted(const QStringList &paths);
     void failed(const QString &message);
 
@@ -33,6 +35,7 @@ private Q_SLOTS:
     void onResponse(uint response, const QVariantMap &results);
 
 private:
+    void ask(const QString &title, QVariantMap options);
     void finish();
 
     QString m_requestPath;

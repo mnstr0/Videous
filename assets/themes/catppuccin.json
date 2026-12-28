@@ -1,0 +1,107 @@
+{
+	"source": "https://github.com/catppuccin/zed",
+	"licence": "MIT, Copyright (c) 2021 Catppuccin",
+	"converted_from": "a Zed theme, by scripts/convert-zed-theme.py",
+	"themes": [
+		{
+			"name": "Catppuccin Latte",
+			"appearance": "light",
+			"blur": false,
+			"colors": {
+				"foreground": "#4c4f69",
+				"muted_foreground": "#5c5f77",
+				"primary": "#8839ef",
+				"window_background": "#d7dce5",
+				"background": "#eff1f5",
+				"sidebar": "#e6e9ef",
+				"muted": "#dce0e8",
+				"border": "#ccd0da",
+				"list_hover": "#bcc0cc4d",
+				"list_active": "#8f94a766",
+				"tab_bar": "#dce0e8",
+				"title_bar": "#dce0e8",
+				"status_bar": "#dce0e8",
+				"popover": "#e6e9ef",
+				"drop_target": "#ccd0da66",
+				"success": "#40a02b",
+				"warning": "#df8e1d",
+				"danger": "#d20f39"
+			}
+		},
+		{
+			"name": "Catppuccin Frappé",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#c6d0f5",
+				"muted_foreground": "#b5bfe2",
+				"primary": "#ca9ee6",
+				"window_background": "#383c52",
+				"background": "#303446",
+				"sidebar": "#292c3c",
+				"muted": "#232634",
+				"border": "#414559",
+				"list_hover": "#51576d4d",
+				"list_active": "#7c829a66",
+				"tab_bar": "#232634",
+				"title_bar": "#232634",
+				"status_bar": "#232634",
+				"popover": "#292c3c",
+				"drop_target": "#41455966",
+				"success": "#a6d189",
+				"warning": "#e5c890",
+				"danger": "#e78284"
+			}
+		},
+		{
+			"name": "Catppuccin Macchiato",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#cad3f5",
+				"muted_foreground": "#b8c0e0",
+				"primary": "#c6a0f6",
+				"window_background": "#2c2f46",
+				"background": "#24273a",
+				"sidebar": "#1e2030",
+				"muted": "#181926",
+				"border": "#363a4f",
+				"list_hover": "#494d644d",
+				"list_active": "#73799566",
+				"tab_bar": "#181926",
+				"title_bar": "#181926",
+				"status_bar": "#181926",
+				"popover": "#1e2030",
+				"drop_target": "#363a4f66",
+				"success": "#a6da95",
+				"warning": "#eed49f",
+				"danger": "#ed8796"
+			}
+		},
+		{
+			"name": "Catppuccin Mocha",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#cdd6f4",
+				"muted_foreground": "#bac2de",
+				"primary": "#cba6f7",
+				"window_background": "#27273b",
+				"background": "#1e1e2e",
+				"sidebar": "#181825",
+				"muted": "#11111b",
+				"border": "#313244",
+				"list_hover": "#45475a4d",
+				"list_active": "#6f728d66",
+				"tab_bar": "#11111b",
+				"title_bar": "#11111b",
+				"status_bar": "#11111b",
+				"popover": "#181825",
+				"drop_target": "#31324466",
+				"success": "#a6e3a1",
+				"warning": "#f9e2af",
+				"danger": "#f38ba8"
+			}
+		}
+	]
+}

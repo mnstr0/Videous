@@ -23,12 +23,27 @@ Copyright 2020 George Florea Bănuș. Adapted at commit `611fb95a`.
 
 | Our file | Adapted from |
 |---|---|
-| `src/theme.rs` | `crates/audious-gui/src/retro.rs`, `crates/audious-gui/src/ui/theme.rs` |
-| `assets/icons/*.svg` | `crates/audious-gui/assets/icons/pixel/` (unchanged) |
+| `src/theme.rs` | `crates/audious-gui/src/retro.rs`, `crates/audious-gui/src/theme.rs`, `crates/audious-gui/src/ui/theme.rs` |
+| `src/store.rs` | `crates/audious-library/src/paths.rs`, `crates/audious-library/src/settings.rs` |
+| `assets/icons/` | `crates/audious-gui/assets/icons/` (unchanged) |
+| `assets/themes/` | `crates/audious-gui/assets/themes/` (unchanged) |
 
 The QML widgets copy the sizes and look of Audious's own, but none of its code.
 
 ## Lucide icons
 
-<https://lucide.dev>, ISC and MIT licenses, in `assets/icons/LICENSE-LUCIDE`. Audious redrew
-the play, pause, stop and volume icons from these.
+<https://lucide.dev>, ISC and MIT licenses, in `assets/icons/LICENSE-LUCIDE`. All icons except
+the window buttons come from here. Audious redrew those in `assets/icons/pixel/`.
+
+## Color themes
+
+All under the MIT license, whose texts are in `assets/themes/`. Audious converted them to its
+own format.
+
+| Theme | From |
+|---|---|
+| Catppuccin | <https://github.com/catppuccin/zed>, Copyright (c) 2021 Catppuccin |
+| Dracula | <https://github.com/dracula/zed>, Copyright (c) 2023 Dracula Theme |
+| Nightfox | <https://github.com/cange/nightfox.zed>, Copyright (c) 2024 Christian Angermann |
+| One Dark, One Light | <https://github.com/zed-industries/zed>, Copyright (c) 2014 GitHub Inc. |
+| Tokyo Night | <https://github.com/ssaunderss/zed-tokyo-night>, Copyright (c) 2024 Austin Saunders |

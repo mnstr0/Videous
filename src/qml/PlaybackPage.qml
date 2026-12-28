@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import videous
+
+SettingsPage {
+    title: "Playback"
+
+    SettingsGroup {
+        title: "Decoding"
+
+        SettingsRow {
+            title: "Hardware decoding"
+            description: "Lets the graphics card do the work. The status bar shows what is in use."
+
+            AppDropdown {
+                options: [
+                    { id: "nvdec", label: "NVIDIA (nvdec)" },
+                    { id: "auto-safe", label: "Automatic" },
+                    { id: "no", label: "Off (processor)" }
+                ]
+                value: Settings.hardwareDecoding
+                onPicked: id => Settings.hardwareDecoding = id
+            }
+        }
+    }
+
+    SettingsGroup {
+        title: "Jumping"
+
+        SettingsRow {
+            title: "Small step"
+            description: "A and D"
+
+            AppNumber {
+                value: Settings.smallStep
+                from: 1
+                to: 600
+                unit: " s"
+                onPicked: value => Settings.smallStep = value
+            }
+        }
+        SettingsRow {
+            title: "Medium step"
+            description: "Ctrl+Left and Ctrl+Right"
+
+            AppNumber {
+                value: Settings.mediumStep
+                from: 1
+                to: 600
+                unit: " s"
+                onPicked: value => Settings.mediumStep = value
+            }
+        }
+        SettingsRow {
+            title: "Big step"
+            description: "S and W"
+
+            AppNumber {
+                value: Settings.bigStep
+                from: 1
+                to: 600
+                step: 5
+                unit: " s"
+                onPicked: value => Settings.bigStep = value
+            }
+        }
+    }
+
+    SettingsGroup {
+        title: "Files"
+
+        SettingsRow {
+            title: "Continue where you stopped"
+            description: "Opens a file at the time you left it."
+
+            AppSwitch {
+                on: Settings.resumePosition
+                onFlipped: on => Settings.resumePosition = on
+            }
+        }
+        SettingsRow {
+            title: "Pause while the window is hidden"
+            description: "Such as when it is minimized."
+
+            AppSwitch {
+                on: Settings.pauseWhenHidden
+                onFlipped: on => Settings.pauseWhenHidden = on
+            }
+        }
+    }
+}

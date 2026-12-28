@@ -12,13 +12,28 @@
 class MpvItem : public MpvAbstractItem
 {
     Q_OBJECT
+    // Whether the desktop hides the window, for example because it is
+    // minimized. (On Wayland, Qt can't tell "minimized" itself.)
+    Q_PROPERTY(bool windowHidden READ isWindowHidden NOTIFY windowHiddenChanged)
 
 public:
     explicit MpvItem(QQuickItem *parent = nullptr);
+
+    bool isWindowHidden() const;
+    bool eventFilter(QObject *object, QEvent *event) override;
+
+    // Saves the picture on screen. mpv answers later with screenshotDone.
+    Q_INVOKABLE void takeScreenshot();
 
 Q_SIGNALS:
     // One of mpv's values changed. `value` is undefined in QML when mpv has
     // nothing to report, such as the duration while no file is open.
     void mpvPropertyChanged(const QString &name, const QVariant &value);
     void playbackFailed();
+    void windowHiddenChanged();
+    // `path` is empty if it failed.
+    void screenshotDone(const QString &path);
+
+private:
+    bool m_windowHidden{false};
 };

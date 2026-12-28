@@ -8,7 +8,8 @@
 
 pub struct Action {
 	pub name: &'static str,
-	/// The text shown in menus and tooltips.
+	/// The text shown in menus and tooltips. Actions.qml replaces `{small}`,
+	/// `{medium}` and `{big}` with the seek steps from the settings.
 	pub text: &'static str,
 	/// The keys that run it, in Qt's notation. The first is shown in menus.
 	pub keys: &'static [&'static str],
@@ -20,15 +21,23 @@ const fn action(name: &'static str, text: &'static str, keys: &'static [&'static
 
 pub const ACTIONS: &[Action] = &[
 	action("openFile", "Open File…", &["Ctrl+O"]),
+	action("settings", "Settings…", &["Ctrl+Shift+S"]),
+	action("selectTheme", "Select Theme…", &["Shift+T"]),
 	action("quit", "Quit", &["Ctrl+Q"]),
 	action("playPause", "Play / Pause", &["Space"]),
 	action("stop", "Stop", &["Shift+Space"]),
-	action("seekForwardSmall", "Forward 5 s", &["D", "Right"]),
-	action("seekBackwardSmall", "Back 5 s", &["A", "Left"]),
-	action("seekForwardMedium", "Forward 15 s", &["Ctrl+Right"]),
-	action("seekBackwardMedium", "Back 15 s", &["Ctrl+Left"]),
-	action("seekForwardBig", "Forward 30 s", &["W", "Up"]),
-	action("seekBackwardBig", "Back 30 s", &["S", "Down"]),
+	action("seekForwardSmall", "Forward {small} s", &["D", "Right"]),
+	action("seekBackwardSmall", "Back {small} s", &["A", "Left"]),
+	action("seekForwardMedium", "Forward {medium} s", &["Ctrl+Right"]),
+	action("seekBackwardMedium", "Back {medium} s", &["Ctrl+Left"]),
+	action("seekForwardBig", "Forward {big} s", &["W", "Up"]),
+	action("seekBackwardBig", "Back {big} s", &["S", "Down"]),
+	action("frameForward", "Next Frame", &["."]),
+	action("frameBackward", "Previous Frame", &[","]),
+	action("speedUp", "Faster", &["]"]),
+	action("speedDown", "Slower", &["["]),
+	action("speedReset", "Normal Speed", &["Backspace"]),
+	action("screenshot", "Take Screenshot", &["Shift+P"]),
 	action("volumeUp", "Volume Up", &["Shift+W", "Shift+Up"]),
 	action("volumeDown", "Volume Down", &["Shift+S", "Shift+Down"]),
 	action("mute", "Mute", &["V"]),

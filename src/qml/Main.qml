@@ -24,13 +24,94 @@ ApplicationWindow {
     height: 800
     minimumWidth: 480
     minimumHeight: 270
-    visible: true
+    // Shown at the end of start(), once it has its size and colors.
+    visible: false
     color: Theme.background
     flags: Qt.Window | Qt.FramelessWindowHint
 
     onVisibilityChanged: visibility => {
         if (visibility === Window.Windowed || visibility === Window.Maximized) {
             previousVisibility = visibility
+        }
+    }
+
+    // The colors in use. A change of any part applies the whole look.
+    readonly property string previewedTheme: settingsPopup.previewedTheme
+    readonly property string look: [Settings.retro, Settings.ink, Settings.theme, previewedTheme].join("|")
+
+    onLookChanged: applyLook()
+    onWidthChanged: sizeTimer.restart()
+    onHeightChanged: sizeTimer.restart()
+    Component.onCompleted: start()
+
+    function applyLook() : void {
+        if (previewedTheme !== "") {
+            Theme.apply(Settings.retro, "", previewedTheme)
+        } else {
+            Theme.apply(Settings.retro, Settings.ink, Settings.theme)
+        }
+    }
+
+    function start() : void {
+        applyLook()
+        if (Settings.rememberWindow) {
+            width = Settings.windowWidth
+            height = Settings.windowHeight
+            if (Settings.windowMaximized) {
+                previousVisibility = Window.Maximized
+            }
+        }
+        if (Settings.startFullscreen && backend.initialFile !== "") {
+            showFullScreen()
+        } else if (previousVisibility === Window.Maximized) {
+            showMaximized()
+        } else {
+            showNormal()
+        }
+    }
+
+    function saveSettings() : void {
+        saveTimer.stop()
+        const problem = Settings.save()
+        if (problem !== "") {
+            messageText.show("The settings could not be saved: " + problem)
+        }
+    }
+
+    // Changes often come in bursts, such as dragging the volume, so wait a moment.
+    Timer {
+        id: saveTimer
+
+        interval: 500
+        onTriggered: root.saveSettings()
+    }
+    Timer {
+        id: sizeTimer
+
+        interval: 300
+        onTriggered: {
+            if (root.visibility === Window.Windowed) {
+                Settings.windowWidth = root.width
+                Settings.windowHeight = root.height
+            }
+            if (root.visibility === Window.Windowed || root.visibility === Window.Maximized) {
+                Settings.windowMaximized = root.visibility === Window.Maximized
+            }
+        }
+    }
+    Connections {
+        target: Settings
+
+        function onChanged() : void {
+            saveTimer.restart()
+        }
+    }
+    Connections {
+        target: Qt.application
+
+        function onAboutToQuit() : void {
+            player.rememberPosition()
+            root.saveSettings()
         }
     }
 
@@ -60,7 +141,7 @@ ApplicationWindow {
 
         backend: root.backend
         video: player
-        shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open
+        shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open && !settingsPopup.visible
 
         onOpenFileRequested: {
             root.message = ""
@@ -69,6 +150,8 @@ ApplicationWindow {
                 "*.mpg", "*.mpeg", "*.ogv", "*.3gp", "*.vob"
             ])
         }
+        onSettingsRequested: settingsPopup.open()
+        onSelectThemeRequested: settingsPopup.selectTheme()
         onToggleFullscreenRequested: root.toggleFullscreen()
         onExitFullscreenRequested: root.exitFullscreen()
     }
@@ -78,6 +161,12 @@ ApplicationWindow {
 
         onAccepted: paths => player.openFile(paths[0])
         onFailed: message => root.message = "The file dialog could not open: " + message
+    }
+
+    SettingsPopup {
+        id: settingsPopup
+
+        backend: root.backend
     }
 
     // The window's thin outline, needed because the desktop draws no frame.
@@ -111,6 +200,7 @@ ApplicationWindow {
                     id: player
 
                     anchors.fill: parent
+                    onMessage: text => messageText.show(text)
                     // mpv can only show video once its drawing area exists.
                     onReady: {
                         if (root.backend.initialFile !== "") {
@@ -132,6 +222,14 @@ ApplicationWindow {
                     color: player.failed || root.message !== "" ? Theme.danger : Theme.mutedText
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
+                }
+
+                MessageText {
+                    id: messageText
+
+                    x: 20
+                    // Below the bars that slide over the video in full screen.
+                    y: 20 + (root.fullscreen ? topBars.y + topBars.height : 0)
                 }
 
                 MouseArea {
@@ -178,9 +276,11 @@ ApplicationWindow {
 
                     width: parent.width
                     actions: appActions
+                    video: player
                     fullscreen: root.fullscreen
                 }
                 ControlBar {
+                    visible: Settings.showToolbar
                     width: parent.width
                     backend: root.backend
                     video: player

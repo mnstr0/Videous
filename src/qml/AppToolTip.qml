@@ -17,7 +17,8 @@ ToolTip {
         font.pixelSize: 12
     }
     background: Rectangle {
-        color: Theme.background
+        radius: Theme.smallRadius
+        color: Theme.popover
         border.color: Theme.border
     }
 }

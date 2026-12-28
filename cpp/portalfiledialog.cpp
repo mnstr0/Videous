@@ -64,14 +64,29 @@ bool PortalFileDialog::isOpen() const
 
 void PortalFileDialog::show(const QString &title, const QString &filterName, const QStringList &patterns)
 {
-    if (isOpen()) {
-        return;
-    }
     qDBusRegisterMetaType<FilterPattern>();
     qDBusRegisterMetaType<QList<FilterPattern>>();
     qDBusRegisterMetaType<Filter>();
     qDBusRegisterMetaType<QList<Filter>>();
 
+    Filter files{filterName, {}};
+    for (const QString &pattern : patterns) {
+        files.patterns.append({0, pattern});
+    }
+    const QList<Filter> filters{files, {u"All files"_s, {{0, u"*"_s}}}};
+    ask(title, {{u"filters"_s, QVariant::fromValue(filters)}});
+}
+
+void PortalFileDialog::showFolders(const QString &title)
+{
+    ask(title, {{u"directory"_s, true}});
+}
+
+void PortalFileDialog::ask(const QString &title, QVariantMap options)
+{
+    if (isOpen()) {
+        return;
+    }
     // The answer arrives later as a signal from a "request" object. Its path
     // is known in advance, so we can listen before asking and miss nothing.
     auto bus = QDBusConnection::sessionBus();
@@ -81,21 +96,12 @@ void PortalFileDialog::show(const QString &title, const QString &filterName, con
     Q_EMIT openChanged();
     bus.connect(SERVICE, m_requestPath, REQUEST, u"Response"_s, this, SLOT(onResponse(uint, QVariantMap)));
 
-    Filter files{filterName, {}};
-    for (const QString &pattern : patterns) {
-        files.patterns.append({0, pattern});
-    }
-    const QList<Filter> filters{files, {u"All files"_s, {{0, u"*"_s}}}};
-
+    options.insert(u"handle_token"_s, token);
     auto call = QDBusMessage::createMethodCall(SERVICE,
                                                u"/org/freedesktop/portal/desktop"_s,
                                                u"org.freedesktop.portal.FileChooser"_s,
                                                u"OpenFile"_s);
-    call << QString() << title
-         << QVariantMap{
-                {u"handle_token"_s, token},
-                {u"filters"_s, QVariant::fromValue(filters)},
-            };
+    call << QString() << title << options;
 
     auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher]() {

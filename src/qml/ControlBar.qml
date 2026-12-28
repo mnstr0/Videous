@@ -46,7 +46,7 @@ Rectangle {
         Text {
             Layout.leftMargin: 8
             Layout.fillWidth: true
-            Layout.maximumWidth: implicitWidth
+            Layout.maximumWidth: Math.ceil(implicitWidth) + 1
             text: root.video.hasFile ? root.video.mediaTitle : "videous"
             textFormat: Text.PlainText
             elide: Text.ElideRight
@@ -60,14 +60,14 @@ Rectangle {
             visible: root.video.hasFile
             text: root.backend.formatTime(root.video.position)
             color: root.video.playing ? Theme.accent : Theme.mutedText
-            font.family: Theme.fontFamily
+            font.family: Theme.monoFontFamily
             font.pixelSize: 14
         }
         Text {
             visible: root.video.hasFile
             text: "/ " + root.backend.formatTime(root.video.duration)
             color: Theme.mutedText
-            font.family: Theme.fontFamily
+            font.family: Theme.monoFontFamily
             font.pixelSize: 14
         }
 

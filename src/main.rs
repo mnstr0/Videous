@@ -2,7 +2,10 @@
 
 mod actions;
 mod format;
+mod history;
 mod native;
+mod settings;
+mod store;
 mod theme;
 
 use std::cell::RefCell;
@@ -13,10 +16,29 @@ use std::rc::Rc;
 
 use qtbridge::{QApp, qobject, qresource};
 
+use history::History;
+use settings::Settings;
 use theme::Theme;
 
 /// The QML files and icons, packed by `build.rs`.
 static RESOURCES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/videous.rcc"));
+
+/// Shown on the About page. The licenses ask for their text to go with the app.
+const CREDITS: &str = concat!(
+	include_str!("../THIRD_PARTY.md"),
+	"\n\n## License texts\n\n### Lucide\n\n",
+	include_str!("../assets/icons/LICENSE-LUCIDE"),
+	"\n\n### Catppuccin\n\n",
+	include_str!("../assets/themes/LICENSE-catppuccin"),
+	"\n\n### Dracula\n\n",
+	include_str!("../assets/themes/LICENSE-dracula"),
+	"\n\n### Nightfox\n\n",
+	include_str!("../assets/themes/LICENSE-nightfox"),
+	"\n\n### One Dark and One Light\n\n",
+	include_str!("../assets/themes/LICENSE-one"),
+	"\n\n### Tokyo Night\n\n",
+	include_str!("../assets/themes/LICENSE-tokyo-night"),
+);
 
 /// The Rust object that the QML window can read from and call.
 #[derive(Default)]
@@ -28,6 +50,16 @@ struct Backend {
 #[qobject(NoQmlElement)]
 impl Backend {
 	qproperty!("initialFile", Member = initial_file, Constant);
+
+	#[qslot]
+	fn version(&self) -> String {
+		env!("CARGO_PKG_VERSION").to_owned()
+	}
+
+	#[qslot]
+	fn credits(&self) -> String {
+		CREDITS.to_owned()
+	}
 
 	#[qslot(qml_name = "actionNames")]
 	fn action_names(&self) -> Vec<String> {
@@ -98,6 +130,8 @@ fn run() -> Result<i32, String> {
 
 	Ok(app
 		.application_name("videous")
+		.register::<History>()
+		.register::<Settings>()
 		.register::<Theme>()
 		.set_initial_object("backend", backend)
 		.load_qml_from_file("qrc:/qml/Main.qml")

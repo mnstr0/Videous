@@ -17,8 +17,12 @@ Menu {
         return widest
     }
 
+    // Used for entries that open another menu.
+    delegate: AppMenuItem {}
+
     background: Rectangle {
-        color: Theme.background
+        radius: Theme.radius
+        color: Theme.popover
         border.color: Theme.border
     }
 }

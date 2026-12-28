@@ -58,7 +58,11 @@ fn compile_cpp(moc: &Path, out_dir: &Path) {
 /// them under `qrc:/qml/` and `qrc:/icons/`.
 fn pack_resources(rcc: &Path, out_dir: &Path) {
 	let mut entries = String::new();
-	for (folder, prefix) in [("src/qml", "qml"), ("assets/icons", "icons")] {
+	for (folder, prefix) in [
+		("src/qml", "qml"),
+		("assets/icons", "icons"),
+		("assets/icons/pixel", "icons/pixel"),
+	] {
 		println!("cargo::rerun-if-changed={folder}");
 		let folder = Path::new(folder)
 			.canonicalize()

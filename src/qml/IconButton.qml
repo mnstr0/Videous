@@ -21,12 +21,13 @@ ToolButton {
     opacity: enabled ? 1 : 0.4
     display: AbstractButton.IconOnly
 
-    icon.source: "qrc:/icons/" + iconName + ".svg"
+    icon.source: Theme.iconFolder + iconName + ".svg"
     icon.width: 16
     icon.height: 16
     icon.color: hovered ? hoverIconColor : Theme.text
 
     background: Rectangle {
+        radius: Theme.smallRadius
         color: root.pressed ? root.pressedColor : root.hovered ? root.hoverColor : "transparent"
     }
 

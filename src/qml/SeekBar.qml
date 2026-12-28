@@ -37,7 +37,7 @@ Rectangle {
             horizontalAlignment: Text.AlignRight
             text: root.backend.formatTime(slider.value)
             color: root.video.playing ? Theme.accent : Theme.mutedText
-            font.family: Theme.fontFamily
+            font.family: Theme.monoFontFamily
             font.pixelSize: 12
         }
 
@@ -68,7 +68,7 @@ Rectangle {
                     root.video.setProperty("pause", pausedBefore)
                 }
             }
-            onWheelStep: direction => root.video.seekBy(direction * 5)
+            onWheelStep: direction => root.video.seekBy(direction * Settings.smallStep)
 
             HoverHandler {
                 id: hover
@@ -92,7 +92,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: root.backend.formatTime(parent.fraction * slider.to)
                     color: Theme.text
-                    font.family: Theme.fontFamily
+                    font.family: Theme.monoFontFamily
                     font.pixelSize: 12
                 }
             }
@@ -102,7 +102,7 @@ Rectangle {
             Layout.preferredWidth: 56
             text: root.backend.formatTime(root.video.duration)
             color: Theme.mutedText
-            font.family: Theme.fontFamily
+            font.family: Theme.monoFontFamily
             font.pixelSize: 12
         }
     }

@@ -22,12 +22,14 @@ Slider {
         y: (root.height - height) / 2
         width: root.width
         height: 6
+        radius: Theme.retro ? 0 : 3
         color: Theme.track
 
         Rectangle {
             width: root.visualPosition * parent.width
             height: parent.height
-            color: root.lit ? Theme.bar : Theme.border
+            radius: parent.radius
+            color: root.lit ? Theme.bar : Theme.hatch
 
             Behavior on color {
                 ColorAnimation { duration: 400 }
@@ -42,12 +44,14 @@ Slider {
         width: 16
         height: 16
         visible: root.enabled
+        radius: Theme.retro ? 0 : 8
         color: Theme.border
 
         Rectangle {
             anchors.fill: parent
             anchors.margins: 1
-            color: Theme.text
+            radius: parent.radius
+            color: Theme.retro ? Theme.text : "#e8e8e8"
         }
     }
 

@@ -10,6 +10,7 @@ Rectangle {
     id: root
 
     required property Actions actions
+    required property MpvVideo video
     required property bool fullscreen
 
     readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || viewMenu.visible
@@ -73,6 +74,7 @@ Rectangle {
                 font.pixelSize: 12
             }
             background: Rectangle {
+                radius: Theme.smallRadius
                 color: title.highlighted ? Theme.pressed : title.hovered ? Theme.hover : "transparent"
             }
         }
@@ -82,6 +84,9 @@ Rectangle {
 
             title: "File"
             ActionItem { actions: root.actions; actionName: "openFile" }
+            RecentMenu { video: root.video }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "settings" }
             AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "quit" }
         }
@@ -98,16 +103,25 @@ Rectangle {
             ActionItem { actions: root.actions; actionName: "seekBackwardMedium" }
             ActionItem { actions: root.actions; actionName: "seekForwardBig" }
             ActionItem { actions: root.actions; actionName: "seekBackwardBig" }
+            ActionItem { actions: root.actions; actionName: "frameForward" }
+            ActionItem { actions: root.actions; actionName: "frameBackward" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "speedUp" }
+            ActionItem { actions: root.actions; actionName: "speedDown" }
+            ActionItem { actions: root.actions; actionName: "speedReset" }
             AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "volumeUp" }
             ActionItem { actions: root.actions; actionName: "volumeDown" }
             ActionItem { actions: root.actions; actionName: "mute" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "screenshot" }
         }
         AppMenu {
             id: viewMenu
 
             title: "View"
             ActionItem { actions: root.actions; actionName: "toggleFullscreen" }
+            ActionItem { actions: root.actions; actionName: "selectTheme" }
         }
     }
 

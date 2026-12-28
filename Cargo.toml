@@ -12,6 +12,9 @@ publish = false
 qtbridge = "0.4"
 # Gives us setlocale(), which the Rust standard library does not offer.
 libc = "0.2"
+# Turn the settings into JSON text and back, and read the theme files.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [build-dependencies]
 # Compiles the small C++ video item in cpp/.
