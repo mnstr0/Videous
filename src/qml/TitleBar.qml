@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Window
+import videous
+
+// The window's own title bar: menus, the app's name and the window buttons.
+Rectangle {
+    id: root
+
+    required property Actions actions
+    required property bool fullscreen
+
+    readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || viewMenu.visible
+
+    implicitHeight: 34
+    color: Theme.background
+
+    function toggleMaximized() : void {
+        const window = Window.window
+        if (window.visibility === Window.Maximized) {
+            window.showNormal()
+        } else {
+            window.showMaximized()
+        }
+    }
+
+    // Drag the bar to move the window, double-click it to maximize.
+    DragHandler {
+        target: null
+        enabled: !root.fullscreen
+        onActiveChanged: {
+            if (active) {
+                root.Window.window.startSystemMove()
+            }
+        }
+    }
+    TapHandler {
+        enabled: !root.fullscreen
+        onDoubleTapped: root.toggleMaximized()
+    }
+
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: Theme.border
+    }
+
+    MenuBar {
+        id: menuBar
+
+        anchors.verticalCenter: parent.verticalCenter
+        x: 8
+        padding: 0
+        spacing: 2
+        background: null
+
+        delegate: MenuBarItem {
+            id: title
+
+            implicitHeight: 24
+            leftPadding: 6
+            rightPadding: 6
+            topPadding: 0
+            bottomPadding: 0
+            contentItem: Text {
+                text: title.text
+                verticalAlignment: Text.AlignVCenter
+                color: Theme.text
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+            }
+            background: Rectangle {
+                color: title.highlighted ? Theme.pressed : title.hovered ? Theme.hover : "transparent"
+            }
+        }
+
+        AppMenu {
+            id: fileMenu
+
+            title: "File"
+            ActionItem { actions: root.actions; actionName: "openFile" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "quit" }
+        }
+        AppMenu {
+            id: playbackMenu
+
+            title: "Playback"
+            ActionItem { actions: root.actions; actionName: "playPause" }
+            ActionItem { actions: root.actions; actionName: "stop" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "seekForwardSmall" }
+            ActionItem { actions: root.actions; actionName: "seekBackwardSmall" }
+            ActionItem { actions: root.actions; actionName: "seekForwardMedium" }
+            ActionItem { actions: root.actions; actionName: "seekBackwardMedium" }
+            ActionItem { actions: root.actions; actionName: "seekForwardBig" }
+            ActionItem { actions: root.actions; actionName: "seekBackwardBig" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "volumeUp" }
+            ActionItem { actions: root.actions; actionName: "volumeDown" }
+            ActionItem { actions: root.actions; actionName: "mute" }
+        }
+        AppMenu {
+            id: viewMenu
+
+            title: "View"
+            ActionItem { actions: root.actions; actionName: "toggleFullscreen" }
+        }
+    }
+
+    Text {
+        anchors.centerIn: parent
+        visible: x > menuBar.x + menuBar.width && x + width < windowButtons.x
+        text: "Videous"
+        color: Theme.mutedText
+        font.family: Theme.fontFamily
+        font.pixelSize: 14
+    }
+
+    Row {
+        id: windowButtons
+
+        anchors.right: parent.right
+
+        component WindowButton: IconButton {
+            width: 34
+            height: 33
+        }
+
+        WindowButton {
+            iconName: root.fullscreen ? "minimize-2" : "maximize-2"
+            tooltip: root.actions.tooltip("toggleFullscreen")
+            onClicked: root.actions.trigger("toggleFullscreen")
+        }
+        WindowButton {
+            visible: !root.fullscreen
+            iconName: "window-minimize"
+            onClicked: root.Window.window.showMinimized()
+        }
+        WindowButton {
+            visible: !root.fullscreen
+            iconName: root.Window.visibility === Window.Maximized ? "window-restore" : "window-maximize"
+            onClicked: root.toggleMaximized()
+        }
+        WindowButton {
+            visible: !root.fullscreen
+            iconName: "window-close"
+            hoverColor: Theme.danger
+            pressedColor: Theme.danger
+            hoverIconColor: "white"
+            onClicked: root.Window.window.close()
+        }
+    }
+}
