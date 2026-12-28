@@ -132,6 +132,13 @@ MpvItem {
         }
     }
 
+    // The open file has a new name. It keeps playing.
+    function fileRenamed(oldPath: string, newPath: string) : void {
+        if (path === oldPath) {
+            path = newPath
+        }
+    }
+
     // So the file can continue here next time.
     function rememberPosition() : void {
         if (hasFile && path !== "" && duration > 0) {

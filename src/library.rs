@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::media::Entry;
 use crate::playlist::Playlist;
+use crate::sorting::Rule;
 use crate::{m3u, store};
 
 const INDEX: &str = "playlists.json";
@@ -44,9 +45,14 @@ struct Index {
 #[derive(Serialize, Deserialize)]
 struct IndexEntry {
 	name: String,
-	/// The row that played last.
+	/// The file that played last, by its line in the playlist file.
 	#[serde(default)]
 	playing: Option<usize>,
+	/// Such as `name` or `-size`. See `sorting.rs`.
+	#[serde(default)]
+	sort: Vec<String>,
+	#[serde(default)]
+	groups: Vec<String>,
 }
 
 impl Default for Library {
@@ -87,15 +93,19 @@ impl Library {
 			.map(|name| IndexEntry {
 				name: name.to_owned(),
 				playing: None,
+				sort: Vec::new(),
+				groups: Vec::new(),
 			});
-		for IndexEntry { name, playing } in index.playlists.into_iter().chain(forgotten) {
+		for entry in index.playlists.into_iter().chain(forgotten) {
+			let name = entry.name;
 			let is_default = name == DEFAULT && library.lists[0].items.is_empty();
 			if !is_default && !library.is_free(&name) {
 				continue;
 			}
 			let mut list = Playlist::new(name.clone(), read(&name).unwrap_or_default());
 			list.unsaved = false;
-			list.set_playing(playing);
+			list.set_playing(entry.playing);
+			list.set_order(read_rules(&entry.sort), read_rules(&entry.groups));
 			if is_default {
 				library.lists[0] = list;
 			} else {
@@ -111,7 +121,7 @@ impl Library {
 	/// Writes what changed. What fails is tried again next time.
 	pub fn save(&mut self) -> Result<(), String> {
 		for list in self.lists.iter_mut().filter(|list| list.unsaved) {
-			let text = m3u::write(list.items.iter().map(|item| &item.entry));
+			let text = m3u::write(list.own_order().iter().map(|item| &item.entry));
 			store::save_text(&file_of(&list.name), &text)?;
 			list.unsaved = false;
 		}
@@ -136,7 +146,9 @@ impl Library {
 				.iter()
 				.map(|list| IndexEntry {
 					name: list.name.clone(),
-					playing: list.playing_row(),
+					playing: list.playing_place(),
+					sort: write_rules(list.rules()),
+					groups: write_rules(list.groups()),
 				})
 				.collect(),
 		}
@@ -150,18 +162,15 @@ impl Library {
 		&mut self.lists[self.active]
 	}
 
-	/// Puts opened files in the default playlist and marks one as playing.
+	/// Puts opened files in the default playlist and marks one as playing. The
+	/// playlist stays sorted the way it was.
 	pub fn open(&mut self, entries: Vec<Entry>, row: usize, replace: bool) {
 		let list = &mut self.lists[0];
-		let first = if replace {
-			*list = Playlist::new(DEFAULT.to_owned(), entries);
-			0
-		} else {
-			let end = list.items.len();
-			list.insert(end, entries);
-			end
-		};
-		list.set_playing(Some(first + row));
+		if replace {
+			list.clear();
+			list.set_search(String::new());
+		}
+		list.insert_and_play(entries, row);
 		self.visible = 0;
 		self.active = 0;
 	}
@@ -270,21 +279,39 @@ impl Library {
 		Some(item.entry.path.clone())
 	}
 
+	/// Sorts again, now that more is known about the files.
+	pub fn sort(&mut self) {
+		for list in &mut self.lists {
+			list.sort();
+		}
+	}
+
 	/// Stores what `ffprobe` found out.
 	pub fn set_details(&mut self, details: &Entry) {
-		if details.duration <= 0.0 && details.title.is_empty() {
-			return;
-		}
 		for list in &mut self.lists {
 			for item in &mut list.items {
 				if item.entry.path == details.path {
-					item.entry = details.clone();
 					item.checked = true;
-					list.unsaved = true;
+					item.entry.info.clone_from(&details.info);
+					// A file that can't be read, maybe because its disk isn't
+					// plugged in, keeps the title and length it had.
+					if details.duration > 0.0 {
+						item.entry.title.clone_from(&details.title);
+						item.entry.duration = details.duration;
+						list.unsaved = true;
+					}
 				}
 			}
 		}
 	}
+}
+
+pub fn read_rules(rules: &[String]) -> Vec<Rule> {
+	rules.iter().filter_map(|rule| Rule::read(rule)).collect()
+}
+
+pub fn write_rules(rules: &[Rule]) -> Vec<String> {
+	rules.iter().map(Rule::write).collect()
 }
 
 fn file_of(name: &str) -> String {
@@ -393,6 +420,24 @@ mod tests {
 	}
 
 	#[test]
+	fn sorting_comes_back() {
+		let mut library = Library::default();
+		library.open(entries(&["b", "c", "a"]), 1, true);
+		library.lists[0].set_order(read_rules(&["-name".to_owned()]), Vec::new());
+		let saved = library.lists[0].own_order();
+		let saved: Vec<&str> = saved.iter().map(|item| item.entry.path.as_str()).collect();
+		assert_eq!(saved, ["b", "c", "a"], "the file keeps the user's order");
+		let files = vec!["Default.m3u8".to_owned()];
+		let loaded = Library::from_index(library.index(), files, |_| Some(entries(&saved)));
+		let list = &loaded.lists[0];
+		assert_eq!(list.items[0].entry.path, "c");
+		assert_eq!(
+			(list.playing_row(), list.playing_place()),
+			(Some(0), Some(1))
+		);
+	}
+
+	#[test]
 	fn a_damaged_index_loses_no_playlists() {
 		let index = Index {
 			visible: 9,
@@ -400,6 +445,8 @@ mod tests {
 			playlists: vec![IndexEntry {
 				name: "../../secret".to_owned(),
 				playing: None,
+				sort: Vec::new(),
+				groups: Vec::new(),
 			}],
 		};
 		let files = ["A.m3u8", "Default.m3u8", "x.json"].map(str::to_owned);
@@ -420,6 +467,7 @@ mod tests {
 			path: "a".to_owned(),
 			title: "Title".to_owned(),
 			duration: 5.0,
+			info: None,
 		});
 		assert_eq!(library.next_unchecked().as_deref(), Some("b"));
 		assert_eq!(library.next_unchecked(), None, "both copies of a are done");

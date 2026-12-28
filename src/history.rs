@@ -57,6 +57,15 @@ impl History {
 		}
 	}
 
+	/// Keeps the position of a file whose name was changed.
+	fn rename(&mut self, old: &str, new: &str) {
+		// The new name may be left from a file that used to have it.
+		self.entries.retain(|entry| entry.path != new);
+		if let Some(entry) = self.entries.iter_mut().find(|entry| entry.path == old) {
+			new.clone_into(&mut entry.path);
+		}
+	}
+
 	fn save(&self) {
 		if let Err(error) = store::save(FILE, &self.entries) {
 			eprintln!("Cannot save the history: {error}");
@@ -91,6 +100,13 @@ impl History {
 	fn set_position(&mut self, path: String, position: f64, duration: f64) {
 		self.store_position(&path, position, duration);
 		self.save();
+	}
+
+	#[qslot(qml_name = "fileRenamed")]
+	fn file_renamed(&mut self, old: String, new: String) {
+		self.rename(&old, &new);
+		self.save();
+		self.changed();
 	}
 
 	/// Where to continue a file, in seconds.
@@ -145,6 +161,17 @@ mod tests {
 		history.store_position("a", 100.0, 1000.0);
 		history.move_to_top("b".to_owned());
 		history.move_to_top("a".to_owned());
+		assert_eq!(history.entries[0].position, 100.0);
+	}
+
+	#[test]
+	fn renamed_files_keep_their_position() {
+		let mut history = History { entries: vec![] };
+		history.move_to_top("a".to_owned());
+		history.store_position("a", 100.0, 1000.0);
+		history.move_to_top("b".to_owned());
+		history.rename("a", "b");
+		assert_eq!(paths(&history), ["b"]);
 		assert_eq!(history.entries[0].position, 100.0);
 	}
 

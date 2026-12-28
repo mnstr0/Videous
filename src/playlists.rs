@@ -7,13 +7,17 @@ use std::path::Path;
 
 use qtbridge::{QListModel, QListModelBase, QModelItem, QmlObject, qobject};
 
-use crate::library::Library;
-use crate::media::{self, Entry};
-use crate::playlist::{Item, Select};
+use crate::library::{Library, read_rules, write_rules};
+use crate::media::{self, Entry, shown_title};
+use crate::playlist::{Item, Playlist, Select};
+use crate::sorting::FIELDS;
 use crate::{format, m3u, store};
 
 /// How many files are looked at by `ffprobe` at the same time.
 const MAX_CHECKS: usize = 3;
+
+/// When more rows than this are replaced, the whole list is redrawn instead.
+const MAX_ROW_CHANGES: usize = 200;
 
 /// A row as it is drawn.
 #[derive(Clone, Default, PartialEq, QModelItem)]
@@ -23,22 +27,16 @@ pub struct Row {
 	path: String,
 	length: String,
 	selected: bool,
+	/// Rows with the same heading stand together under it.
+	heading: String,
 }
 
 impl Row {
 	fn new(item: &Item) -> Self {
-		let Entry {
-			path,
-			title,
-			duration,
-		} = &item.entry;
+		let Entry { path, duration, .. } = &item.entry;
 		Self {
 			id: item.id,
-			title: if title.is_empty() {
-				file_title(path)
-			} else {
-				title.clone()
-			},
+			title: shown_title(&item.entry),
 			path: path.clone(),
 			length: if *duration > 0.0 {
 				format::time(*duration)
@@ -46,22 +44,25 @@ impl Row {
 				String::new()
 			},
 			selected: item.selected,
+			heading: item.heading.clone(),
 		}
 	}
 }
 
-/// The file's name without its ending.
-fn file_title(path: &str) -> String {
-	Path::new(path)
-		.file_stem()
-		.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+/// The rows on screen.
+fn rows(list: &Playlist) -> Vec<Row> {
+	let shown = list.shown();
+	shown.iter().map(|i| Row::new(&list.items[*i])).collect()
 }
 
-/// `3 files · 1:02:03`
-fn summary(items: &[Item]) -> String {
-	let seconds: f64 = items.iter().map(|item| item.entry.duration).sum();
-	let files = match items.len() {
+/// `3 files · 1:02:03`, or `2 of 3 files · 0:51:02` while searching.
+fn summary(list: &Playlist) -> String {
+	let shown = list.shown();
+	let items = shown.iter().map(|index| &list.items[*index]);
+	let seconds: f64 = items.map(|item| item.entry.duration).sum();
+	let files = match list.items.len() {
 		0 => return String::new(),
+		count if count != shown.len() => format!("{} of {count} files", shown.len()),
 		1 => "1 file".to_owned(),
 		count => format!("{count} files"),
 	};
@@ -83,6 +84,12 @@ struct Facts {
 	cursor_row: i32,
 	selected_count: i32,
 	summary: String,
+	/// Whether rows can be moved by hand.
+	can_move: bool,
+	search: String,
+	/// Such as `name` or `-size`. See `sorting.rs`.
+	sort: Vec<String>,
+	groups: Vec<String>,
 	/// The title of the file that plays, or played last.
 	playing_title: String,
 }
@@ -129,13 +136,7 @@ impl QListModel for Playlists {
 	}
 
 	fn reset_unnotified(&mut self) {
-		self.rows = self
-			.library
-			.visible_list()
-			.items
-			.iter()
-			.map(Row::new)
-			.collect();
+		self.rows = rows(self.library.visible_list());
 	}
 }
 
@@ -182,8 +183,8 @@ impl Playlists {
 		let (visible_index, active_index) = (self.library.visible, self.library.active);
 		let active = self.library.active_list();
 		let playing_title = active
-			.playing_row()
-			.map(|row| Row::new(&active.items[row]).title)
+			.playing_item()
+			.map(|item| shown_title(&item.entry))
 			.unwrap_or_default();
 		let list = self.library.visible_list();
 		Facts {
@@ -192,7 +193,11 @@ impl Playlists {
 			playing_row: number(list.playing_row()),
 			cursor_row: number(list.cursor_row()),
 			selected_count: number(Some(list.items.iter().filter(|i| i.selected).count())),
-			summary: summary(&list.items),
+			summary: summary(list),
+			can_move: list.can_move(),
+			search: list.search().to_owned(),
+			sort: write_rules(list.rules()),
+			groups: write_rules(list.groups()),
 			playing_title,
 		}
 	}
@@ -200,8 +205,7 @@ impl Playlists {
 	/// Tells the list on screen only about the rows that changed, so it keeps
 	/// its scroll position.
 	fn show_rows(&mut self) {
-		let list = self.library.visible_list();
-		let new: Vec<Row> = list.items.iter().map(Row::new).collect();
+		let new = rows(self.library.visible_list());
 		let same = |(old, new): &(&Row, &Row)| old.id == new.id;
 		let start = self.rows.iter().zip(&new).take_while(same).count();
 		let longest_end = self.rows.len().min(new.len()) - start;
@@ -213,8 +217,9 @@ impl Playlists {
 			.take(longest_end)
 			.take_while(same)
 			.count();
-		if start + end == 0 {
-			// Another playlist, or nothing in common with the old rows.
+		let (removed, added) = (self.rows.len() - start - end, new.len() - start - end);
+		if start + end == 0 || removed.min(added) > MAX_ROW_CHANGES {
+			// Another playlist, or a new order.
 			self.reset();
 			return;
 		}
@@ -255,6 +260,11 @@ impl Playlists {
 				eprintln!("Cannot start ffprobe, so lengths stay unknown: {error}");
 			}
 		}
+		self.start_checks();
+		if self.checks == 0 {
+			// Only sorted once all is known, so rows don't jump around all the time.
+			self.library.sort();
+		}
 		self.show();
 		self.edited();
 	}
@@ -262,9 +272,7 @@ impl Playlists {
 	/// Shows and plays the file that is marked as playing.
 	fn play_marked(&mut self) {
 		let list = self.library.active_list();
-		let path = list
-			.playing_row()
-			.map(|row| list.items[row].entry.path.clone());
+		let path = list.playing_item().map(|item| item.entry.path.clone());
 		self.show();
 		self.edited();
 		if let Some(path) = path {
@@ -297,7 +305,7 @@ impl Playlists {
 	}
 
 	/// Runs `change` on the playlist on screen.
-	fn edit(&mut self, change: impl FnOnce(&mut crate::playlist::Playlist)) {
+	fn edit(&mut self, change: impl FnOnce(&mut Playlist)) {
 		change(self.library.visible_list());
 		self.show();
 		self.edited();
@@ -327,6 +335,10 @@ impl Playlists {
 	qproperty!("cursorRow", Read = cursor_row, Notify = changed);
 	qproperty!("selectedCount", Read = selected_count, Notify = changed);
 	qproperty!("summary", Read = summary_text, Notify = changed);
+	qproperty!("canMove", Read = can_move, Notify = changed);
+	qproperty!("search", Read = search, Notify = changed);
+	qproperty!("sortRules", Read = sort_rules, Notify = changed);
+	qproperty!("groupRules", Read = group_rules, Notify = changed);
 	qproperty!("playingTitle", Read = playing_title, Notify = changed);
 
 	fn visible_index(&self) -> i32 {
@@ -346,6 +358,18 @@ impl Playlists {
 	}
 	fn summary_text(&self) -> String {
 		self.facts.summary.clone()
+	}
+	fn can_move(&self) -> bool {
+		self.facts.can_move
+	}
+	fn search(&self) -> String {
+		self.facts.search.clone()
+	}
+	fn sort_rules(&self) -> Vec<String> {
+		self.facts.sort.clone()
+	}
+	fn group_rules(&self) -> Vec<String> {
+		self.facts.groups.clone()
 	}
 	fn playing_title(&self) -> String {
 		self.facts.playing_title.clone()
@@ -428,8 +452,8 @@ impl Playlists {
 	#[qslot]
 	fn play(&mut self, row: i32) {
 		let list = self.library.visible_list();
-		if index(row) < list.items.len() {
-			list.set_playing(Some(index(row)));
+		if let Some(item) = list.index_at(index(row)) {
+			list.set_playing(Some(item));
 			self.library.active = self.library.visible;
 			self.play_marked();
 		}
@@ -438,7 +462,7 @@ impl Playlists {
 	/// Plays the file that played last, or the first one.
 	#[qslot]
 	fn play_last(&mut self) {
-		if self.library.active_list().playing_row().is_some() {
+		if self.library.active_list().playing_item().is_some() {
 			self.play_marked();
 		} else {
 			self.step(true, false, false);
@@ -504,10 +528,7 @@ impl Playlists {
 
 	#[qslot]
 	fn clear(&mut self) {
-		self.edit(|list| {
-			list.select_all(true);
-			list.remove_selected();
-		});
+		self.edit(Playlist::clear);
 	}
 
 	/// Moves the selected rows so that they stand before `row`.
@@ -519,6 +540,80 @@ impl Playlists {
 	#[qslot]
 	fn move_selected(&mut self, down: bool) {
 		self.edit(|list| list.move_selected(down));
+	}
+
+	// Searching and sorting
+
+	#[qslot]
+	fn set_search(&mut self, text: String) {
+		self.library.visible_list().set_search(text);
+		self.show();
+	}
+
+	/// `sort` and `groups` are names from `field_names`, with a `-` in front for
+	/// descending. The first counts most.
+	#[qslot]
+	fn set_order(&mut self, sort: Vec<String>, groups: Vec<String>) {
+		self.edit(|list| list.set_order(read_rules(&sort), read_rules(&groups)));
+	}
+
+	/// Makes the sorted order the user's own, which can be changed by hand.
+	#[qslot]
+	fn keep_order(&mut self) {
+		self.edit(Playlist::keep_order);
+	}
+
+	/// Everything to sort by, or only what makes sense for groups.
+	#[qslot]
+	fn field_names(&self, groups: bool) -> Vec<String> {
+		FIELDS
+			.iter()
+			.filter(|field| field.groups || !groups)
+			.map(|field| field.id.to_owned())
+			.collect()
+	}
+
+	/// What to call a field in the window.
+	#[qslot]
+	fn field_label(&self, name: String) -> String {
+		FIELDS
+			.iter()
+			.find(|field| field.id == name)
+			.map_or_else(String::new, |field| field.label.to_owned())
+	}
+
+	// Files on disk
+
+	#[qslot]
+	fn selected_paths(&mut self) -> Vec<String> {
+		self.library.visible_list().selected_paths()
+	}
+
+	/// Reads the titles and lengths of the selected files again.
+	#[qslot]
+	fn refresh_selected(&mut self) {
+		self.library.visible_list().refresh_selected();
+		self.show();
+	}
+
+	/// These files were moved to the trash.
+	#[qslot]
+	fn forget_files(&mut self, paths: Vec<String>) {
+		for list in &mut self.library.lists {
+			list.forget(&paths);
+		}
+		self.show();
+		self.edited();
+	}
+
+	#[qslot]
+	fn file_renamed(&mut self, old: String, new: String) {
+		for list in &mut self.library.lists {
+			list.rename_file(&old, &new);
+		}
+		self.library.sort();
+		self.show();
+		self.edited();
 	}
 
 	// Tabs
@@ -586,14 +681,15 @@ mod tests {
 
 	#[test]
 	fn rows_show_a_title_and_length() {
-		let mut list = crate::playlist::Playlist::default();
+		let mut list = Playlist::default();
 		let known = Entry {
 			path: "/films/a.mkv".to_owned(),
 			title: "A Film".to_owned(),
 			duration: 61.0,
+			info: None,
 		};
 		list.insert(0, vec![Entry::new("/films/b.c.mkv".to_owned()), known]);
-		let rows: Vec<Row> = list.items.iter().map(Row::new).collect();
+		let rows = rows(&list);
 		assert_eq!(
 			(rows[0].title.as_str(), rows[0].length.as_str()),
 			("b.c", "")
@@ -602,8 +698,10 @@ mod tests {
 			(rows[1].title.as_str(), rows[1].length.as_str()),
 			("A Film", "1:01")
 		);
-		assert_eq!(summary(&list.items), "2 files · 1:01");
-		assert_eq!(summary(&[]), "");
+		assert_eq!(summary(&list), "2 files · 1:01");
+		list.set_search("b.c".to_owned());
+		assert_eq!(summary(&list), "1 of 2 files");
+		assert_eq!(summary(&Playlist::default()), "");
 	}
 
 	#[test]

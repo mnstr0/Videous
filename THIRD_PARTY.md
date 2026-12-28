@@ -17,6 +17,7 @@ Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 | `src/m3u.rs` | `src/Playlist/m3uparser.cpp` |
 | `src/media.rs` | `src/Playlist/playlistmodel.cpp` (loading a folder) |
 | `src/playlist.rs` | `src/Playlist/playlistmodel.cpp`, `src/Playlist/playlistfilterproxymodel.cpp` |
+| `src/sorting.rs` | `src/Playlist/playlistsortproxymodel.cpp` (what to sort and group by) |
 | `src/library.rs` | `src/Playlist/playlistsmanager.cpp` |
 | `src/qml/PlaylistPanel.qml` | `src/Playlist/Playlist.qml`, `src/Playlist/PlaylistItemContextMenu.qml` (menus) |
 | `src/qml/PlaylistTabs.qml` | `src/Playlist/PlaylistTabDelegate.qml`, `src/Playlist/PlaylistTabBar.qml` (menus) |

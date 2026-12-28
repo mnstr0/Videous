@@ -38,6 +38,7 @@ fn read_info(details: &str) -> Entry {
 		} else {
 			0.0
 		},
+		info: None,
 	}
 }
 
@@ -98,6 +99,7 @@ mod tests {
 			path: path.to_owned(),
 			title: title.to_owned(),
 			duration,
+			info: None,
 		}
 	}
 

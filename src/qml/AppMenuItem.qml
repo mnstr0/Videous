@@ -9,6 +9,8 @@ MenuItem {
     id: root
 
     property string keys: ""
+    // Shows a check mark, for something that is chosen or turned on.
+    property bool ticked: false
 
     implicitHeight: 26
     implicitWidth: label.implicitWidth + keyLabel.implicitWidth + 48
@@ -37,8 +39,8 @@ MenuItem {
                 verticalCenter: parent.verticalCenter
                 right: parent.right
             }
-            visible: root.subMenu !== null
-            icon: "chevron-right"
+            visible: root.subMenu !== null || root.ticked
+            icon: root.ticked ? "check" : "chevron-right"
         }
     }
     background: Rectangle {

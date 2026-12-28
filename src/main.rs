@@ -10,6 +10,7 @@ mod native;
 mod playlist;
 mod playlists;
 mod settings;
+mod sorting;
 mod store;
 mod theme;
 

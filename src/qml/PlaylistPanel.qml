@@ -6,12 +6,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import videous
+import videous.native
 
 // The playlists: tabs at the top, the files of the chosen one below.
 //
 // While it has the keyboard, W/S or the up and down keys move between the
 // files (with Shift they select a range), F or Enter plays, Q/E switch tabs,
-// X or Delete removes files from the list, and Alt+Shift+W/S move them.
+// X or Delete removes files from the list, Alt+Shift+W/S move them, and Ctrl+F
+// searches.
 FocusScope {
     id: root
 
@@ -20,7 +22,8 @@ FocusScope {
     required property bool fullscreen
 
     readonly property bool menuOpen: tabs.menuOpen || panelMenu.visible || rowMenu.visible
-                                     || nameBox.visible || confirmBox.visible
+                                     || nameBox.visible || confirmBox.visible || sortBox.visible
+                                     || sortMenu.visible || searchField.activeFocus
     readonly property int rowHeight: 28
 
     // The keyboard goes back to the video.
@@ -31,12 +34,14 @@ FocusScope {
     }
 
     function createTab() : void {
-        nameBox.ask("New Playlist", Playlists.suggestName(), "", name => Playlists.createTab(name))
+        nameBox.selectEnding = true
+        nameBox.ask("New Playlist", Playlists.suggestName(), "", name => Playlists.isFreeName(name), name => Playlists.createTab(name))
     }
     function renameTab(tab: int) : void {
         if (tab > 0) {
             const name = Playlists.names[tab]
-            nameBox.ask("Rename Playlist", name, name, newName => Playlists.renameTab(tab, newName))
+            nameBox.selectEnding = true
+            nameBox.ask("Rename Playlist", name, name, newName => Playlists.isFreeName(newName), newName => Playlists.renameTab(tab, newName))
         }
     }
     function removeTab(tab: int) : void {
@@ -57,6 +62,59 @@ FocusScope {
         confirmBox.ask("Clear Playlist", "Take all files off the playlist “" + Playlists.names[Playlists.visibleIndex]
                        + "”? The videos themselves stay on your disk.", "Clear", () => Playlists.clear())
     }
+
+    // Files on disk
+
+    function fileName(path: string) : string {
+        return path.substring(path.lastIndexOf("/") + 1)
+    }
+    function renameFile() : void {
+        const path = Playlists.selectedPaths()[0]
+        const folder = path.substring(0, path.lastIndexOf("/") + 1)
+        const name = fileName(path)
+        nameBox.selectEnding = false
+        nameBox.ask("Rename File", name, name, newName => !newName.includes("/"), newName => {
+            const problem = desktop.renameFile(path, folder + newName)
+            if (problem !== "") {
+                video.message("The file could not be renamed: " + problem)
+                return
+            }
+            video.fileRenamed(path, folder + newName)
+            History.fileRenamed(path, folder + newName)
+            Playlists.fileRenamed(path, folder + newName)
+        })
+    }
+    function trashFiles() : void {
+        // The same file can be in the list twice.
+        const paths = Array.from(new Set(Playlists.selectedPaths()))
+        const what = paths.length === 1 ? "“" + fileName(paths[0]) + "”" : paths.length + " files"
+        confirmBox.ask("Move to Trash", "Move " + what + " from your disk to the trash?", "Move to Trash", () => {
+            if (video.hasFile && paths.includes(video.path)) {
+                video.stop()
+            }
+            const moved = desktop.moveToTrash(paths)
+            Playlists.forgetFiles(moved)
+            if (moved.length < paths.length) {
+                video.message(paths.length - moved.length + " of " + paths.length + " could not be moved to the trash")
+            }
+        })
+    }
+
+    // Searching
+
+    property bool searching: false
+
+    function openSearch() : void {
+        searching = true
+        searchField.forceActiveFocus()
+        searchField.selectAll()
+    }
+    function closeSearch() : void {
+        searching = false
+        Playlists.setSearch("")
+        focusList()
+    }
+
     function showPlaying() : void {
         Playlists.showTab(Playlists.activeIndex)
         list.positionViewAtIndex(Playlists.playingRow, ListView.Center)
@@ -95,12 +153,13 @@ FocusScope {
             case Qt.Key_X:
             case Qt.Key_Delete: return () => Playlists.removeSelected()
             case Qt.Key_F2: return () => renameTab(Playlists.visibleIndex)
-            case Qt.Key_Escape: return fullscreen ? null : () => leaveRequested()
+            case Qt.Key_Escape: return searching ? () => closeSearch() : fullscreen ? null : () => leaveRequested()
             }
         }
         if (modifiers === Qt.ControlModifier) {
             switch (event.key) {
             case Qt.Key_A: return () => Playlists.selectAll(true)
+            case Qt.Key_F: return () => openSearch()
             case Qt.Key_T: return () => createTab()
             case Qt.Key_W: return () => removeTab(Playlists.visibleIndex)
             }
@@ -112,6 +171,10 @@ FocusScope {
             }
         }
         return null
+    }
+
+    Desktop {
+        id: desktop
     }
 
     Rectangle {
@@ -145,6 +208,15 @@ FocusScope {
             onClicked: root.createTab()
         }
         IconButton {
+            id: sortButton
+
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: Playlists.sortRules[0]?.startsWith("-") ? "sort-descending" : "sort-ascending"
+            tooltip: "Sort and Group"
+            lit: Playlists.sortRules.length > 0 || Playlists.groupRules.length > 0
+            onClicked: sortMenu.popup(sortButton, 0, sortButton.height)
+        }
+        IconButton {
             id: menuButton
 
             anchors.verticalCenter: parent.verticalCenter
@@ -160,12 +232,68 @@ FocusScope {
         color: Theme.border
     }
 
+    Item {
+        id: searchBar
+
+        y: tabs.height + 1
+        width: parent.width
+        height: root.searching ? 38 : 0
+        visible: root.searching
+
+        AppTextField {
+            id: searchField
+
+            anchors {
+                left: parent.left
+                right: closeButton.left
+                margins: 6
+                verticalCenter: parent.verticalCenter
+            }
+            placeholderText: "Search this playlist"
+            value: Playlists.search
+            onTextEdited: Playlists.setSearch(text)
+            Keys.onShortcutOverride: event => event.accepted = event.key === Qt.Key_Escape
+            Keys.onEscapePressed: root.closeSearch()
+            Keys.onDownPressed: root.focusList()
+            onAccepted: {
+                root.focusList()
+                if (Playlists.cursorRow < 0) {
+                    Playlists.moveCursor(-list.count, false)
+                }
+            }
+        }
+        IconButton {
+            id: closeButton
+
+            anchors {
+                right: parent.right
+                rightMargin: 4
+                verticalCenter: parent.verticalCenter
+            }
+            iconName: "close"
+            tooltip: "Close Search (Esc)"
+            onClicked: root.closeSearch()
+        }
+    }
+    // Other playlists have searches of their own.
+    Connections {
+        target: Playlists
+
+        function onChanged() : void {
+            if (Playlists.search !== "") {
+                root.searching = true
+            } else if (!searchField.activeFocus) {
+                root.searching = false
+            }
+        }
+    }
+
     ListView {
         id: list
 
         anchors {
             fill: parent
-            topMargin: tabs.height + 1
+            topMargin: tabs.height + 1 + searchBar.height
         }
         focus: true
         clip: true
@@ -187,6 +315,31 @@ FocusScope {
         // The row boundary closest to a height in the view, from 0 to `count`.
         function gapAt(y: real) : int {
             return Math.max(0, Math.min(count, Math.round((y + contentY - originY) / root.rowHeight)))
+        }
+
+        section.property: "heading"
+        section.delegate: Rectangle {
+            required property string section
+
+            width: ListView.view.width
+            height: section !== "" ? 26 : 0
+            visible: section !== ""
+            color: Qt.alpha(Theme.text, 0.06)
+
+            AppText {
+                anchors {
+                    fill: parent
+                    leftMargin: 12
+                    rightMargin: 12
+                }
+                verticalAlignment: Text.AlignVCenter
+                // The end of a folder's path says the most.
+                elide: Text.ElideLeft
+                text: parent.section
+                color: Theme.mutedText
+                font.pixelSize: 12
+                font.weight: Font.DemiBold
+            }
         }
 
         delegate: Rectangle {
@@ -264,7 +417,7 @@ FocusScope {
         visible: list.count === 0
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
-        text: "Drop videos or folders here"
+        text: Playlists.search !== "" ? "Nothing found" : "Drop videos or folders here"
         color: Theme.mutedText
     }
 
@@ -314,7 +467,8 @@ FocusScope {
         }
         onPositionChanged: event => {
             hoveredRow = rowAt(event.y)
-            if ((pressedButtons & Qt.LeftButton) && pressedRow >= 0 && Math.abs(event.y - startY) > 8) {
+            if ((pressedButtons & Qt.LeftButton) && pressedRow >= 0 && Playlists.canMove
+                    && Math.abs(event.y - startY) > 8) {
                 dragging = true
             }
         }
@@ -339,7 +493,7 @@ FocusScope {
         anchors.fill: parent
         onEntered: drag => drag.accepted = drag.hasUrls
         onDropped: event => {
-            const row = event.y < list.y ? list.count : list.gapAt(event.y - list.y)
+            const row = event.y < list.y || !Playlists.canMove ? list.count : list.gapAt(event.y - list.y)
             Playlists.add(event.urls.map(url => url.toString()), row)
         }
     }
@@ -347,7 +501,7 @@ FocusScope {
     Rectangle {
         readonly property real pointer: mouse.dragging ? mouse.mouseY : drop.drag.y - list.y
 
-        visible: (mouse.dragging || drop.containsDrag) && list.count > 0
+        visible: (mouse.dragging || drop.containsDrag) && list.count > 0 && Playlists.canMove
         y: list.y + Math.max(0, Math.min(list.height - 2, list.gapAt(pointer) * root.rowHeight + list.originY - list.contentY - 1))
         width: parent.width
         height: 2
@@ -396,13 +550,13 @@ FocusScope {
         AppMenuItem {
             text: "Move Up"
             keys: "Alt+Shift+W"
-            enabled: Playlists.selectedCount > 0
+            enabled: Playlists.selectedCount > 0 && Playlists.canMove
             onTriggered: Playlists.moveSelected(false)
         }
         AppMenuItem {
             text: "Move Down"
             keys: "Alt+Shift+S"
-            enabled: Playlists.selectedCount > 0
+            enabled: Playlists.selectedCount > 0 && Playlists.canMove
             onTriggered: Playlists.moveSelected(true)
         }
         AppMenuSeparator {}
@@ -411,6 +565,100 @@ FocusScope {
             keys: "X"
             enabled: Playlists.selectedCount > 0
             onTriggered: Playlists.removeSelected()
+        }
+        AppMenuSeparator {}
+        AppMenu {
+            title: "File"
+
+            AppMenuItem {
+                text: "Show in File Manager"
+                enabled: Playlists.selectedCount > 0
+                onTriggered: desktop.showInFolder(Playlists.selectedPaths())
+            }
+            AppMenuItem {
+                text: "Copy Name"
+                enabled: Playlists.selectedCount > 0
+                onTriggered: desktop.copyText(Playlists.selectedPaths().map(root.fileName).join("\n"))
+            }
+            AppMenuItem {
+                text: "Copy Path"
+                enabled: Playlists.selectedCount > 0
+                onTriggered: desktop.copyText(Playlists.selectedPaths().join("\n"))
+            }
+            AppMenuItem {
+                text: "Read Details Again"
+                enabled: Playlists.selectedCount > 0
+                onTriggered: Playlists.refreshSelected()
+            }
+            AppMenuSeparator {}
+            AppMenuItem {
+                text: "Rename…"
+                enabled: Playlists.selectedCount === 1
+                onTriggered: root.renameFile()
+            }
+            AppMenuItem {
+                text: "Move to Trash…"
+                enabled: Playlists.selectedCount > 0
+                onTriggered: root.trashFiles()
+            }
+        }
+    }
+    AppMenu {
+        id: sortMenu
+
+        // The one rule in use, if it is a simple one.
+        readonly property string rule: Playlists.sortRules.length === 1 ? Playlists.sortRules[0] : ""
+        readonly property bool descending: rule.startsWith("-")
+
+        // Sorts by one field, in the present direction.
+        component SortItem: AppMenuItem {
+            required property string field
+
+            text: Playlists.fieldLabel(field)
+            ticked: sortMenu.rule.replace("-", "") === field
+            onTriggered: Playlists.setOrder([(sortMenu.descending ? "-" : "") + field], Playlists.groupRules)
+        }
+
+        AppMenuItem {
+            text: "Your Own Order"
+            ticked: Playlists.sortRules.length === 0
+            onTriggered: Playlists.setOrder([], Playlists.groupRules)
+        }
+        SortItem { field: "name" }
+        SortItem { field: "title" }
+        SortItem { field: "duration" }
+        SortItem { field: "date" }
+        SortItem { field: "size" }
+        SortItem { field: "track" }
+        SortItem { field: "sampleRate" }
+        SortItem { field: "bitrate" }
+        AppMenuSeparator {}
+        AppMenuItem {
+            text: "Descending"
+            ticked: sortMenu.descending
+            enabled: sortMenu.rule !== ""
+            onTriggered: {
+                const rule = sortMenu.rule
+                Playlists.setOrder([sortMenu.descending ? rule.substring(1) : "-" + rule], Playlists.groupRules)
+            }
+        }
+        AppMenuItem {
+            readonly property bool byFolder: Playlists.groupRules.length === 1 && Playlists.groupRules[0] === "folder"
+
+            text: "Group by Folder"
+            ticked: byFolder
+            onTriggered: Playlists.setOrder(Playlists.sortRules, byFolder ? [] : ["folder"])
+        }
+        AppMenuItem {
+            text: "More Sorting and Groups…"
+            onTriggered: sortBox.open()
+        }
+        AppMenuSeparator {}
+        // Afterwards the files can be moved by hand.
+        AppMenuItem {
+            text: "Make This Your Own Order"
+            enabled: Playlists.sortRules.length > 0 || Playlists.groupRules.length > 0
+            onTriggered: Playlists.keepOrder()
         }
     }
     AppMenu {
@@ -423,6 +671,11 @@ FocusScope {
             text: "New Playlist…"
             keys: "Ctrl+T"
             onTriggered: root.createTab()
+        }
+        AppMenuItem {
+            text: "Search…"
+            keys: "Ctrl+F"
+            onTriggered: root.openSearch()
         }
         ActionItem { actions: root.actions; actionName: "savePlaylist" }
         AppMenuItem {
@@ -440,6 +693,11 @@ FocusScope {
 
     NamePopup {
         id: nameBox
+
+        onClosed: root.focusList()
+    }
+    SortPopup {
+        id: sortBox
 
         onClosed: root.focusList()
     }

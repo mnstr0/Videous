@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// C++ classes. Each has a `.h` and a `.cpp` file in `cpp/`.
-const CLASSES: [&str; 2] = ["mpvitem", "portalfiledialog"];
+const CLASSES: [&str; 3] = ["desktop", "mpvitem", "portalfiledialog"];
 
 fn main() {
 	println!("cargo::rerun-if-changed=build.rs");

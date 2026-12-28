@@ -3,31 +3,39 @@
 import QtQuick
 import videous
 
-// Asks for the name of a playlist.
+// Asks for the name of a playlist or file.
 AppPopup {
     id: root
 
     property string oldName: ""
     property string typedName: ""
+    // Tells whether a name can be used.
+    property var check: null
     // What to do with the name.
     property var action: null
 
+    property bool selectEnding: true
+
     readonly property string cleanName: typedName.trim()
-    readonly property bool usable: cleanName === oldName || Playlists.isFreeName(cleanName)
+    readonly property bool usable: cleanName === oldName || (visible && check(cleanName))
 
     // `name` is what the box starts with. It may stay as it is if it is `current`.
-    function ask(newTitle: string, name: string, current: string, newAction: var) : void {
+    function ask(newTitle: string, name: string, current: string, newCheck: var, newAction: var) : void {
         title = newTitle
         oldName = current
         typedName = name
+        check = newCheck
         action = newAction
         open()
     }
 
     function accept() : void {
         if (usable && cleanName !== "") {
+            const name = cleanName
             close()
-            action(cleanName)
+            if (name !== oldName) {
+                action(name)
+            }
         }
     }
 
@@ -35,7 +43,9 @@ AppPopup {
     height: 156
     onOpened: {
         field.forceActiveFocus()
-        field.selectAll()
+        // For a file, without its ending.
+        const dot = typedName.lastIndexOf(".")
+        field.select(0, selectEnding || dot <= 0 ? typedName.length : dot)
     }
 
     AppTextField {

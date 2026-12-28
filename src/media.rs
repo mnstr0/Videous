@@ -5,12 +5,14 @@
 //! Finds video and audio files on disk and reads their titles and lengths.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
 
-use crate::m3u;
+use crate::{format, m3u};
 
 const VIDEO: &[&str] = &[
 	"mkv", "mp4", "m4v", "webm", "avi", "mov", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg",
@@ -30,6 +32,57 @@ pub struct Entry {
 	pub title: String,
 	/// In seconds, or 0 when unknown.
 	pub duration: f64,
+	/// Only there once the file has been read. Used for sorting.
+	pub info: Option<Box<Info>>,
+}
+
+/// More facts about a file. Unknown ones are 0 or empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Info {
+	/// In bytes.
+	pub size: f64,
+	/// When the file was last changed, in seconds since 1970.
+	pub modified: f64,
+	/// Bits per second.
+	pub bitrate: f64,
+	pub track: f64,
+	pub disc: f64,
+	pub year: f64,
+	pub genre: String,
+	pub album: String,
+	pub artist: String,
+	pub album_artist: String,
+	pub composer: String,
+	pub lyricist: String,
+	pub audio_codec: String,
+	pub sample_rate: f64,
+	pub video_codec: String,
+	pub frame_rate: f64,
+	pub width: i32,
+	pub height: i32,
+}
+
+impl Info {
+	pub const EMPTY: Self = Self {
+		size: 0.0,
+		modified: 0.0,
+		bitrate: 0.0,
+		track: 0.0,
+		disc: 0.0,
+		year: 0.0,
+		genre: String::new(),
+		album: String::new(),
+		artist: String::new(),
+		album_artist: String::new(),
+		composer: String::new(),
+		lyricist: String::new(),
+		audio_codec: String::new(),
+		sample_rate: 0.0,
+		video_codec: String::new(),
+		frame_rate: 0.0,
+		width: 0,
+		height: 0,
+	};
 }
 
 impl Entry {
@@ -58,6 +111,20 @@ fn ends_with(path: &Path, endings: &[&str]) -> bool {
 
 fn is_media(path: &Path) -> bool {
 	ends_with(path, VIDEO) || ends_with(path, AUDIO)
+}
+
+pub fn is_audio(path: &str) -> bool {
+	ends_with(Path::new(path), AUDIO)
+}
+
+/// The title inside the file, or else the file's name without its ending.
+pub fn shown_title(entry: &Entry) -> String {
+	if !entry.title.is_empty() {
+		return entry.title.clone();
+	}
+	Path::new(&entry.path)
+		.file_stem()
+		.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 /// Whether a playlist can hold this file. A playlist file has one path per
@@ -197,50 +264,156 @@ fn sort_key(c: char) -> char {
 	}
 }
 
-/// The part of `ffprobe`'s answer that we use.
-#[derive(Deserialize)]
+/// The part of `ffprobe`'s answer that we use. It writes most numbers as text.
+#[derive(Default, Deserialize)]
+#[serde(default)]
 struct Probe {
 	format: ProbeFormat,
-}
-#[derive(Deserialize)]
-struct ProbeFormat {
-	duration: Option<String>,
-	#[serde(default)]
-	tags: ProbeTags,
+	streams: Vec<ProbeStream>,
 }
 #[derive(Default, Deserialize)]
-struct ProbeTags {
-	title: Option<String>,
+#[serde(default)]
+struct ProbeFormat {
+	duration: String,
+	bit_rate: String,
+	tags: HashMap<String, String>,
+}
+/// The video, or one of the sound or subtitle tracks.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ProbeStream {
+	codec_type: String,
+	codec_name: String,
+	width: i32,
+	height: i32,
+	sample_rate: String,
+	/// Such as `30000/1001`.
+	avg_frame_rate: String,
+	tags: HashMap<String, String>,
+	disposition: Disposition,
+	side_data_list: Vec<SideData>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Disposition {
+	/// 1 for a cover picture, which isn't a video.
+	attached_pic: i32,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SideData {
+	/// In degrees. Phones store upright videos as turned ones.
+	rotation: f64,
 }
 
-/// Reads a file's title and length with `ffprobe`, a part of FFmpeg. A file
-/// it can't read gives an entry without them. The error means that `ffprobe`
+const PROBE_ENTRIES: &str = "format=duration,bit_rate:format_tags:stream=codec_type,codec_name,\
+	width,height,sample_rate,avg_frame_rate:stream_tags:stream_disposition=attached_pic:\
+	stream_side_data=rotation";
+
+/// Reads the facts about a file with `ffprobe`, a part of FFmpeg. A file it
+/// can't read gives an entry without them. The error means that `ffprobe`
 /// itself can't be started.
 pub fn probe(path: String) -> std::io::Result<Entry> {
 	let output = Command::new("ffprobe")
 		// Only look at the file itself, never at a web address named in it.
 		.args(["-v", "error", "-protocol_whitelist", "file"])
-		.args(["-show_entries", "format=duration:format_tags=title"])
-		.args(["-of", "json", "-i"])
+		.args(["-show_entries", PROBE_ENTRIES, "-of", "json", "-i"])
 		.arg(&path)
 		.stdin(Stdio::null())
 		.output()?;
-	Ok(if output.status.success() {
-		read_probe(path, &output.stdout)
+	let probe = if output.status.success() {
+		serde_json::from_slice(&output.stdout).unwrap_or_default()
 	} else {
-		Entry::new(path)
-	})
+		Probe::default()
+	};
+	let mut entry = read_probe(path, &probe);
+	if let (Some(info), Ok(file)) = (&mut entry.info, std::fs::metadata(&entry.path)) {
+		info.size = file.len() as f64;
+		info.modified = file
+			.modified()
+			.ok()
+			.and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+			.map_or(0.0, |time| time.as_secs_f64());
+	}
+	Ok(entry)
 }
 
-fn read_probe(path: String, json: &[u8]) -> Entry {
-	let Ok(Probe { format }) = serde_json::from_slice(json) else {
-		return Entry::new(path);
+fn read_probe(path: String, probe: &Probe) -> Entry {
+	// Some kinds of files keep their tags in the sound track.
+	let all_tags =
+		|| std::iter::once(&probe.format.tags).chain(probe.streams.iter().map(|s| &s.tags));
+	let tag = |name: &str| {
+		all_tags()
+			.flatten()
+			.find(|(key, _)| key.eq_ignore_ascii_case(name))
+			.map_or_else(String::new, |(_, value)| value.trim().to_owned())
 	};
-	let duration = format.duration.and_then(|text| text.parse().ok());
+	// Tracks have titles of their own, such as "Commentary", so for a video only
+	// the title of the whole file counts.
+	let has_title =
+		|tags: &HashMap<String, String>| tags.keys().any(|key| key.eq_ignore_ascii_case("title"));
+	let title = if has_title(&probe.format.tags) || is_audio(&path) {
+		tag("title")
+	} else {
+		String::new()
+	};
+	let stream = |kind: &str| {
+		let mut streams = probe.streams.iter();
+		streams.find(|s| s.codec_type == kind && s.disposition.attached_pic == 0)
+	};
+	let mut info = Info {
+		bitrate: leading_number(&probe.format.bit_rate),
+		track: leading_number(&tag("track")),
+		disc: leading_number(&tag("disc")),
+		year: leading_number(&tag("date")),
+		genre: tag("genre"),
+		album: tag("album"),
+		artist: tag("artist"),
+		album_artist: tag("album_artist"),
+		composer: tag("composer"),
+		lyricist: tag("lyricist"),
+		..Info::EMPTY
+	};
+	if let Some(audio) = stream("audio") {
+		info.audio_codec = format::details("", 0, 0, 0.0, &audio.codec_name);
+		info.sample_rate = leading_number(&audio.sample_rate);
+	}
+	if let Some(video) = stream("video") {
+		info.video_codec = format::details(&video.codec_name, 0, 0, 0.0, "");
+		info.frame_rate = fraction(&video.avg_frame_rate);
+		(info.width, info.height) = (video.width, video.height);
+		if video
+			.side_data_list
+			.iter()
+			.any(|data| data.rotation % 180.0 != 0.0)
+		{
+			std::mem::swap(&mut info.width, &mut info.height);
+		}
+	}
 	Entry {
 		path,
-		title: format.tags.title.unwrap_or_default().trim().to_owned(),
-		duration: duration.unwrap_or(0.0),
+		title,
+		duration: probe.format.duration.parse().unwrap_or(0.0),
+		info: Some(Box::new(info)),
+	}
+}
+
+/// The number that a text starts with: 3 for `3/12`, 2001 for `2001-05-02`.
+fn leading_number(text: &str) -> f64 {
+	let end = text
+		.find(|c: char| !c.is_ascii_digit())
+		.unwrap_or(text.len());
+	text[..end].parse().unwrap_or(0.0)
+}
+
+/// `30000/1001` is 29.97. `0/0` means unknown.
+fn fraction(text: &str) -> f64 {
+	let (top, bottom) = text.split_once('/').unwrap_or((text, "1"));
+	let bottom = leading_number(bottom);
+	if bottom > 0.0 {
+		leading_number(top) / bottom
+	} else {
+		0.0
 	}
 }
 
@@ -318,18 +491,48 @@ mod tests {
 		);
 	}
 
+	fn read(path: &str, json: &str) -> Entry {
+		let probe = serde_json::from_str(json).expect("the test JSON is valid");
+		read_probe(path.to_owned(), &probe)
+	}
+
 	#[test]
-	fn reads_what_ffprobe_says() {
-		let json = br#"{"format": {"duration": "12.500000", "tags": {"title": "A Film"}}}"#;
-		let entry = read_probe("a".to_owned(), json);
-		assert_eq!((entry.title.as_str(), entry.duration), ("A Film", 12.5));
-		assert_eq!(
-			read_probe("a".to_owned(), br#"{"format": {}}"#),
-			Entry::new("a".to_owned())
-		);
-		assert_eq!(
-			read_probe("a".to_owned(), b"oops"),
-			Entry::new("a".to_owned())
-		);
+	fn reads_what_ffprobe_says_about_a_video() {
+		let json = r#"{
+			"streams": [
+				{"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
+				{"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+					"avg_frame_rate": "30000/1001", "side_data_list": [{"rotation": -90}]},
+				{"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000",
+					"tags": {"title": "Commentary"}}
+			],
+			"format": {"duration": "12.500000", "bit_rate": "9000"}
+		}"#;
+		let entry = read("a.mkv", json);
+		assert_eq!((entry.title.as_str(), entry.duration), ("", 12.5));
+		let info = entry.info.expect("the file was read");
+		assert_eq!((info.width, info.height), (1080, 1920), "it is turned");
+		assert_eq!(info.video_codec, "H.264");
+		assert_eq!((info.frame_rate * 100.0).round(), 2997.0);
+		assert_eq!((info.sample_rate, info.bitrate), (48000.0, 9000.0));
+	}
+
+	#[test]
+	fn reads_what_ffprobe_says_about_music() {
+		let json = r#"{"streams": [{"codec_type": "audio", "tags": {"TITLE": "Song",
+			"track": "3/12", "DATE": "2001-05-02", "ALBUM_ARTIST": "Band"}}]}"#;
+		let entry = read("a.opus", json);
+		assert_eq!(entry.title, "Song");
+		let info = entry.info.expect("the file was read");
+		assert_eq!((info.track, info.year), (3.0, 2001.0));
+		assert_eq!(info.album_artist, "Band");
+		assert_eq!(read("a.mkv", "{}").duration, 0.0);
+	}
+
+	#[test]
+	fn fractions() {
+		assert_eq!(fraction("25/1"), 25.0);
+		assert_eq!(fraction("0/0"), 0.0);
+		assert_eq!(fraction(""), 0.0);
 	}
 }
