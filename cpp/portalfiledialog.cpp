@@ -74,15 +74,20 @@ void PortalFileDialog::show(const QString &title, const QString &filterName, con
         files.patterns.append({0, pattern});
     }
     const QList<Filter> filters{files, {u"All files"_s, {{0, u"*"_s}}}};
-    ask(title, {{u"filters"_s, QVariant::fromValue(filters)}});
+    ask(u"OpenFile"_s, title, {{u"filters"_s, QVariant::fromValue(filters)}, {u"multiple"_s, true}});
 }
 
 void PortalFileDialog::showFolders(const QString &title)
 {
-    ask(title, {{u"directory"_s, true}});
+    ask(u"OpenFile"_s, title, {{u"directory"_s, true}});
 }
 
-void PortalFileDialog::ask(const QString &title, QVariantMap options)
+void PortalFileDialog::showSave(const QString &title, const QString &fileName)
+{
+    ask(u"SaveFile"_s, title, {{u"current_name"_s, fileName}});
+}
+
+void PortalFileDialog::ask(const QString &method, const QString &title, QVariantMap options)
 {
     if (isOpen()) {
         return;
@@ -100,7 +105,7 @@ void PortalFileDialog::ask(const QString &title, QVariantMap options)
     auto call = QDBusMessage::createMethodCall(SERVICE,
                                                u"/org/freedesktop/portal/desktop"_s,
                                                u"org.freedesktop.portal.FileChooser"_s,
-                                               u"OpenFile"_s);
+                                               method);
     call << QString() << title << options;
 
     auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);

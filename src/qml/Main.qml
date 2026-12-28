@@ -54,6 +54,7 @@ ApplicationWindow {
 
     function start() : void {
         applyLook()
+        Playlists.load()
         if (Settings.rememberWindow) {
             width = Settings.windowWidth
             height = Settings.windowHeight
@@ -61,7 +62,7 @@ ApplicationWindow {
                 previousVisibility = Window.Maximized
             }
         }
-        if (Settings.startFullscreen && backend.initialFile !== "") {
+        if (Settings.startFullscreen && backend.initialFiles.length > 0) {
             showFullScreen()
         } else if (previousVisibility === Window.Maximized) {
             showMaximized()
@@ -76,6 +77,19 @@ ApplicationWindow {
         if (problem !== "") {
             messageText.show("The settings could not be saved: " + problem)
         }
+    }
+
+    function savePlaylists() : void {
+        playlistTimer.stop()
+        const problem = Playlists.save()
+        if (problem !== "") {
+            messageText.show("The playlists could not be saved: " + problem)
+        }
+    }
+
+    function openPaths(paths: list<string>) : void {
+        message = ""
+        Playlists.open(paths, Settings.loadSiblings)
     }
 
     // Changes often come in bursts, such as dragging the volume, so wait a moment.
@@ -106,12 +120,43 @@ ApplicationWindow {
             saveTimer.restart()
         }
     }
+    Timer {
+        id: playlistTimer
+
+        interval: 1000
+        onTriggered: root.savePlaylists()
+    }
+    Connections {
+        target: Playlists
+
+        function onEdited() : void {
+            // Not restarted, so that a long row of changes is saved in between.
+            playlistTimer.start()
+        }
+        function onPlayRequested(path: string) : void {
+            root.message = ""
+            player.openFile(path)
+        }
+        function onProblem(text: string) : void {
+            messageText.show(text)
+        }
+    }
+    Connections {
+        target: player
+
+        function onAtEndChanged() : void {
+            if (player.atEnd) {
+                appActions.finish()
+            }
+        }
+    }
     Connections {
         target: Qt.application
 
         function onAboutToQuit() : void {
             player.rememberPosition()
             root.saveSettings()
+            root.savePlaylists()
         }
     }
 
@@ -136,20 +181,58 @@ ApplicationWindow {
         }
     }
 
+    // Whether Ctrl+P has opened the playlist over the full screen video.
+    property bool playlistOverVideo: false
+
+    onFullscreenChanged: playlistOverVideo = false
+
+    // Shows the playlist and gives it the keyboard, or hides it.
+    function togglePlaylist() : void {
+        if (fullscreen) {
+            playlistOverVideo = !playlistPanel.shown
+        } else {
+            Settings.showPlaylist = !Settings.showPlaylist
+        }
+        if (fullscreen ? playlistOverVideo : Settings.showPlaylist) {
+            playlistPanel.focusList()
+        } else {
+            player.forceActiveFocus()
+        }
+    }
+
     Actions {
         id: appActions
 
         backend: root.backend
         video: player
-        shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open && !settingsPopup.visible
+        shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open && !settingsPopup.visible && !playlistPanel.menuOpen
 
         onOpenFileRequested: {
             root.message = ""
-            fileDialog.show("Open File", "Videos", [
-                "*.mkv", "*.mp4", "*.m4v", "*.webm", "*.avi", "*.mov", "*.wmv", "*.flv", "*.ts", "*.m2ts",
-                "*.mpg", "*.mpeg", "*.ogv", "*.3gp", "*.vob"
-            ])
+            fileDialog.whenDone = paths => root.openPaths(paths)
+            fileDialog.show("Open File", "Videos, music and playlists", root.backend.mediaPatterns())
         }
+        onOpenFolderRequested: {
+            root.message = ""
+            fileDialog.whenDone = paths => root.openPaths(paths)
+            fileDialog.showFolders("Open Folder")
+        }
+        onAddFilesRequested: {
+            fileDialog.whenDone = paths => Playlists.add(paths, -1)
+            fileDialog.show("Add Files", "Videos, music and playlists", root.backend.mediaPatterns())
+        }
+        onAddFolderRequested: {
+            fileDialog.whenDone = paths => Playlists.add(paths, -1)
+            fileDialog.showFolders("Add Folder")
+        }
+        onSavePlaylistRequested: {
+            fileDialog.whenDone = paths => {
+                const problem = Playlists.saveCopy(paths[0])
+                messageText.show(problem === "" ? "Saved " + paths[0] : "The playlist could not be saved: " + problem)
+            }
+            fileDialog.showSave("Save a Copy", Playlists.names[Playlists.visibleIndex] + ".m3u8")
+        }
+        onPlaylistRequested: root.togglePlaylist()
         onSettingsRequested: settingsPopup.open()
         onSelectThemeRequested: settingsPopup.selectTheme()
         onToggleFullscreenRequested: root.toggleFullscreen()
@@ -159,7 +242,10 @@ ApplicationWindow {
     PortalFileDialog {
         id: fileDialog
 
-        onAccepted: paths => player.openFile(paths[0])
+        // What to do with the chosen files.
+        property var whenDone: null
+
+        onAccepted: paths => whenDone(paths)
         onFailed: message => root.message = "The file dialog could not open: " + message
     }
 
@@ -167,6 +253,7 @@ ApplicationWindow {
         id: settingsPopup
 
         backend: root.backend
+        actions: appActions
     }
 
     // The window's thin outline, needed because the desktop draws no frame.
@@ -187,10 +274,16 @@ ApplicationWindow {
             anchors.margins: frame.line
             clip: true
 
-            // Full screen gives the video everything; the bars slide over it.
+            readonly property bool playlistOnLeft: Settings.playlistSide === "left"
+            readonly property real playlistSpace: Settings.showPlaylist ? playlistPanel.width : 0
+            readonly property real nowPlayingSpace: Settings.showNowPlaying ? nowPlaying.width : 0
+
+            // Full screen gives the video everything; the rest slides over it.
             Rectangle {
                 anchors {
                     fill: parent
+                    leftMargin: root.fullscreen ? 0 : content.playlistOnLeft ? content.playlistSpace : content.nowPlayingSpace
+                    rightMargin: root.fullscreen ? 0 : content.playlistOnLeft ? content.nowPlayingSpace : content.playlistSpace
                     topMargin: root.fullscreen ? 0 : topBars.height
                     bottomMargin: root.fullscreen ? 0 : bottomBars.height
                 }
@@ -203,8 +296,8 @@ ApplicationWindow {
                     onMessage: text => messageText.show(text)
                     // mpv can only show video once its drawing area exists.
                     onReady: {
-                        if (root.backend.initialFile !== "") {
-                            openFile(root.backend.initialFile)
+                        if (root.backend.initialFiles.length > 0) {
+                            root.openPaths(root.backend.initialFiles)
                         }
                     }
                 }
@@ -218,6 +311,8 @@ ApplicationWindow {
                     visible: !player.hasFile || root.message !== ""
                     text: root.message !== "" ? root.message
                           : player.failed ? "This file could not be played"
+                          : Playlists.playingTitle !== "" ? "Press " + appActions.shortcutText("playPause")
+                                                            + " to play " + Playlists.playingTitle
                           : "Press " + appActions.shortcutText("openFile") + " to open a video"
                     color: player.failed || root.message !== "" ? Theme.danger : Theme.mutedText
                     font.family: Theme.fontFamily
@@ -232,6 +327,12 @@ ApplicationWindow {
                     y: 20 + (root.fullscreen ? topBars.y + topBars.height : 0)
                 }
 
+                DropArea {
+                    anchors.fill: parent
+                    onEntered: drag => drag.accepted = drag.hasUrls
+                    onDropped: drop => root.openPaths(drop.urls.map(url => url.toString()))
+                }
+
                 MouseArea {
                     id: mouse
 
@@ -244,6 +345,7 @@ ApplicationWindow {
                         resting = false
                         restTimer.restart()
                     }
+                    onPressed: player.forceActiveFocus()
                     onDoubleClicked: appActions.trigger("toggleFullscreen")
 
                     Timer {
@@ -252,6 +354,66 @@ ApplicationWindow {
                         interval: 2000
                         onTriggered: mouse.resting = true
                     }
+                }
+            }
+
+            PlaylistPanel {
+                id: playlistPanel
+
+                readonly property bool atEdge: mouse.containsMouse
+                                               && (content.playlistOnLeft ? mouse.mouseX < 10 : mouse.mouseX > mouse.width - 10)
+                readonly property bool shown: root.fullscreen
+                                              ? root.playlistOverVideo || menuOpen
+                                                || (Settings.playlistOnHover && (atEdge || playlistHover.hovered))
+                                              : Settings.showPlaylist
+
+                actions: appActions
+                video: player
+                fullscreen: root.fullscreen
+                x: content.playlistOnLeft ? (shown ? 0 : -width) : (shown ? content.width - width : content.width)
+                y: topBars.y + topBars.height
+                width: Math.min(Settings.playlistWidth, content.width * 0.45)
+                height: bottomBars.y - y
+                // Out of the window, so nothing in it should be reached with Tab.
+                visible: root.fullscreen || shown
+                onLeaveRequested: player.forceActiveFocus()
+
+                Behavior on x {
+                    enabled: root.fullscreen
+                    NumberAnimation { duration: 120 }
+                }
+
+                HoverHandler {
+                    id: playlistHover
+                }
+                Rectangle {
+                    x: content.playlistOnLeft ? parent.width - 1 : 0
+                    width: 1
+                    height: parent.height
+                    color: Theme.border
+                }
+                PanelEdge {
+                    atLeft: content.playlistOnLeft
+                    onResized: width => Settings.playlistWidth = width
+                }
+            }
+
+            NowPlaying {
+                id: nowPlaying
+
+                visible: Settings.showNowPlaying && !root.fullscreen
+                backend: root.backend
+                video: player
+                x: content.playlistOnLeft ? content.width - width : 0
+                y: topBars.y + topBars.height
+                width: Math.min(260, content.width * 0.45)
+                height: bottomBars.y - y
+
+                Rectangle {
+                    x: content.playlistOnLeft ? 0 : parent.width - 1
+                    width: 1
+                    height: parent.height
+                    color: Theme.border
                 }
             }
 
@@ -276,7 +438,6 @@ ApplicationWindow {
 
                     width: parent.width
                     actions: appActions
-                    video: player
                     fullscreen: root.fullscreen
                 }
                 ControlBar {
@@ -315,6 +476,7 @@ ApplicationWindow {
                     width: parent.width
                     backend: root.backend
                     video: player
+                    actions: appActions
                 }
             }
         }

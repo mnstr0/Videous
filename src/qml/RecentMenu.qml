@@ -7,7 +7,6 @@ import videous
 AppMenu {
     id: root
 
-    required property MpvVideo video
     property var files: []
 
     function reload() : void {
@@ -41,7 +40,7 @@ AppMenu {
             required property string modelData
 
             text: modelData.substring(modelData.lastIndexOf("/") + 1)
-            onTriggered: root.video.openFile(modelData)
+            onTriggered: Playlists.open([modelData], Settings.loadSiblings)
         }
         onObjectAdded: (index, object) => root.insertItem(index, object)
         onObjectRemoved: (index, object) => root.removeItem(object)

@@ -6,13 +6,20 @@ adapted from, other projects.
 ## Haruna
 
 <https://invent.kde.org/multimedia/haruna>, GPL-3.0-or-later,
-Copyright 2020 George Florea Bănuș. Adapted at commit `611fb95a`.
+Copyright 2020-2026 George Florea Bănuș,
+Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 
 | Our file | Adapted from |
 |---|---|
 | `src/qml/Main.qml` | `src/qml/Main.qml`, `src/qml/MpvVideo.qml`, `src/qml/Footer.qml` (full screen, hiding bars and cursor) |
 | `src/qml/MpvVideo.qml` | `src/qml/MpvVideo.qml`, `src/mpv/mpvitem.cpp` |
 | `src/qml/SeekBar.qml` | `src/qml/HProgressBar.qml` |
+| `src/m3u.rs` | `src/Playlist/m3uparser.cpp` |
+| `src/media.rs` | `src/Playlist/playlistmodel.cpp` (loading a folder) |
+| `src/playlist.rs` | `src/Playlist/playlistmodel.cpp`, `src/Playlist/playlistfilterproxymodel.cpp` |
+| `src/library.rs` | `src/Playlist/playlistsmanager.cpp` |
+| `src/qml/PlaylistPanel.qml` | `src/Playlist/Playlist.qml`, `src/Playlist/PlaylistItemContextMenu.qml` (menus) |
+| `src/qml/PlaylistTabs.qml` | `src/Playlist/PlaylistTabDelegate.qml`, `src/Playlist/PlaylistTabBar.qml` (menus) |
 
 `src/actions.rs` and `src/qml/Actions.qml` follow Haruna's idea of named actions, and
 `cpp/mpvitem.cpp` its redraw after Stop. No code was copied for those.

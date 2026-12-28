@@ -21,11 +21,19 @@ const fn action(name: &'static str, text: &'static str, keys: &'static [&'static
 
 pub const ACTIONS: &[Action] = &[
 	action("openFile", "Open File…", &["Ctrl+O"]),
+	action("openFolder", "Open Folder…", &[]),
+	action("addFiles", "Add Files…", &[]),
+	action("addFolder", "Add Folder…", &[]),
+	action("savePlaylist", "Save a Copy…", &[]),
 	action("settings", "Settings…", &["Ctrl+Shift+S"]),
 	action("selectTheme", "Select Theme…", &["Shift+T"]),
 	action("quit", "Quit", &["Ctrl+Q"]),
 	action("playPause", "Play / Pause", &["Space"]),
 	action("stop", "Stop", &["Shift+Space"]),
+	action("next", "Next File", &["Shift+D"]),
+	action("previous", "Previous File", &["Shift+A"]),
+	action("repeat", "Change Repeat", &["R"]),
+	action("shuffle", "Shuffle", &["Shift+R"]),
 	action("seekForwardSmall", "Forward {small} s", &["D", "Right"]),
 	action("seekBackwardSmall", "Back {small} s", &["A", "Left"]),
 	action("seekForwardMedium", "Forward {medium} s", &["Ctrl+Right"]),
@@ -41,6 +49,8 @@ pub const ACTIONS: &[Action] = &[
 	action("volumeUp", "Volume Up", &["Shift+W", "Shift+Up"]),
 	action("volumeDown", "Volume Down", &["Shift+S", "Shift+Down"]),
 	action("mute", "Mute", &["V"]),
+	action("playlist", "Playlist", &["Ctrl+P"]),
+	action("nowPlaying", "Now Playing", &["Ctrl+Shift+B"]),
 	action("toggleFullscreen", "Full Screen", &["F11", "F"]),
 	action("exitFullscreen", "Leave Full Screen", &["Esc"]),
 ];

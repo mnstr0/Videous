@@ -3,7 +3,12 @@
 mod actions;
 mod format;
 mod history;
+mod library;
+mod m3u;
+mod media;
 mod native;
+mod playlist;
+mod playlists;
 mod settings;
 mod store;
 mod theme;
@@ -17,6 +22,7 @@ use std::rc::Rc;
 use qtbridge::{QApp, qobject, qresource};
 
 use history::History;
+use playlists::Playlists;
 use settings::Settings;
 use theme::Theme;
 
@@ -43,13 +49,13 @@ const CREDITS: &str = concat!(
 /// The Rust object that the QML window can read from and call.
 #[derive(Default)]
 struct Backend {
-	/// The file named on the command line, or empty.
-	initial_file: String,
+	/// The files and folders named on the command line.
+	initial_files: Vec<String>,
 }
 
 #[qobject(NoQmlElement)]
 impl Backend {
-	qproperty!("initialFile", Member = initial_file, Constant);
+	qproperty!("initialFiles", Member = initial_files, Constant);
 
 	#[qslot]
 	fn version(&self) -> String {
@@ -78,6 +84,18 @@ impl Backend {
 		})
 	}
 
+	/// Patterns such as `*.mkv` for the file dialog.
+	#[qslot(qml_name = "mediaPatterns")]
+	fn media_patterns(&self) -> Vec<String> {
+		media::patterns()
+	}
+
+	/// A file's size as text, or nothing if it can't be read.
+	#[qslot(qml_name = "fileSize")]
+	fn file_size(&self, path: String) -> String {
+		std::fs::metadata(path).map_or_else(|_| String::new(), |info| format::size(info.len()))
+	}
+
 	#[qslot(qml_name = "formatTime")]
 	fn format_time(&self, seconds: f64) -> String {
 		format::time(seconds)
@@ -96,27 +114,22 @@ impl Backend {
 	}
 }
 
-/// Turns a command-line argument into the full path of an existing file.
-fn video_path(argument: OsString) -> Result<String, String> {
+/// Turns a command-line argument into the full path of a file or folder.
+fn full_path(argument: OsString) -> Result<String, String> {
 	let path = Path::new(&argument);
-	let full_path = path
-		.canonicalize()
-		.map_err(|error| format!("Cannot open {}: {error}", path.display()))?;
-	if !full_path.is_file() {
-		return Err(format!("{} is not a file", path.display()));
-	}
-	full_path
+	path.canonicalize()
+		.map_err(|error| format!("Cannot open {}: {error}", path.display()))?
 		.into_os_string()
 		.into_string()
 		.map_err(|_| format!("{} is not a valid UTF-8 file name", path.display()))
 }
 
 fn run() -> Result<i32, String> {
-	let initial_file = match std::env::args_os().nth(1) {
-		Some(argument) => video_path(argument)?,
-		None => String::new(),
-	};
-	let backend = Rc::new(RefCell::new(Backend { initial_file }));
+	let initial_files = std::env::args_os()
+		.skip(1)
+		.map(full_path)
+		.collect::<Result<_, _>>()?;
+	let backend = Rc::new(RefCell::new(Backend { initial_files }));
 
 	// The order matters. Starting Qt applies the user's regional number format
 	// and KDE's chosen graphics system (which may be Vulkan). mpv needs "C"
@@ -131,6 +144,7 @@ fn run() -> Result<i32, String> {
 	Ok(app
 		.application_name("videous")
 		.register::<History>()
+		.register::<Playlists>()
 		.register::<Settings>()
 		.register::<Theme>()
 		.set_initial_object("backend", backend)
@@ -155,17 +169,12 @@ mod tests {
 
 	#[test]
 	fn missing_file_is_an_error() {
-		assert!(video_path("/no/such/video.mp4".into()).is_err());
-	}
-
-	#[test]
-	fn folder_is_an_error() {
-		assert!(video_path("src".into()).is_err());
+		assert!(full_path("/no/such/video.mp4".into()).is_err());
 	}
 
 	#[test]
 	fn relative_path_becomes_full_path() {
-		let path = video_path("Cargo.toml".into()).expect("Cargo.toml exists");
+		let path = full_path("Cargo.toml".into()).expect("Cargo.toml exists");
 		assert!(path.starts_with('/') && path.ends_with("/Cargo.toml"));
 	}
 }

@@ -14,6 +14,25 @@ pub fn time(seconds: f64) -> String {
 	}
 }
 
+/// `1.4 GB`, where 1 GB is a thousand million bytes.
+pub fn size(bytes: u64) -> String {
+	let mut size = bytes as f64;
+	let mut unit = "B";
+	for bigger in ["kB", "MB", "GB", "TB"] {
+		// Not 1000, because 999.95 would be shown as 1000.0.
+		if size < 999.95 {
+			break;
+		}
+		size /= 1000.0;
+		unit = bigger;
+	}
+	if unit == "B" {
+		format!("{size} B")
+	} else {
+		format!("{size:.1} {unit}")
+	}
+}
+
 /// The status bar's file details, such as `H.264 · 1920×1080 · 24 fps · AAC`.
 /// Parts that mpv doesn't know are left out.
 pub fn details(video: &str, width: i32, height: i32, fps: f64, audio: &str) -> String {
@@ -65,6 +84,14 @@ mod tests {
 		assert_eq!(time(3723.0), "1:02:03");
 		assert_eq!(time(-1.0), "0:00");
 		assert_eq!(time(f64::NAN), "0:00");
+	}
+
+	#[test]
+	fn sizes() {
+		assert_eq!(size(0), "0 B");
+		assert_eq!(size(999), "999 B");
+		assert_eq!(size(999_999), "1.0 MB");
+		assert_eq!(size(1_440_000_000), "1.4 GB");
 	}
 
 	#[test]

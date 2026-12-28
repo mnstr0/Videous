@@ -10,7 +10,6 @@ Rectangle {
     id: root
 
     required property Actions actions
-    required property MpvVideo video
     required property bool fullscreen
 
     readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || viewMenu.visible
@@ -84,7 +83,8 @@ Rectangle {
 
             title: "File"
             ActionItem { actions: root.actions; actionName: "openFile" }
-            RecentMenu { video: root.video }
+            ActionItem { actions: root.actions; actionName: "openFolder" }
+            RecentMenu {}
             AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "settings" }
             AppMenuSeparator {}
@@ -96,6 +96,11 @@ Rectangle {
             title: "Playback"
             ActionItem { actions: root.actions; actionName: "playPause" }
             ActionItem { actions: root.actions; actionName: "stop" }
+            ActionItem { actions: root.actions; actionName: "next" }
+            ActionItem { actions: root.actions; actionName: "previous" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "repeat" }
+            ActionItem { actions: root.actions; actionName: "shuffle" }
             AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "seekForwardSmall" }
             ActionItem { actions: root.actions; actionName: "seekBackwardSmall" }
@@ -120,6 +125,9 @@ Rectangle {
             id: viewMenu
 
             title: "View"
+            ActionItem { actions: root.actions; actionName: "playlist" }
+            ActionItem { actions: root.actions; actionName: "nowPlaying" }
+            AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "toggleFullscreen" }
             ActionItem { actions: root.actions; actionName: "selectTheme" }
         }

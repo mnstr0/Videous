@@ -48,6 +48,20 @@ pub struct Settings {
 	big_step: i32,
 	resume_position: bool,
 	pause_when_hidden: bool,
+	// Playlist
+	show_playlist: bool,
+	show_now_playing: bool,
+	/// `left` or `right`. The Now Playing panel is on the other side.
+	playlist_side: String,
+	playlist_width: i32,
+	/// In full screen, show the playlist when the mouse is at its edge.
+	playlist_on_hover: bool,
+	/// What happens when a file ends: `off` plays on to the last file, `all`
+	/// starts over after it, `one` repeats the file, `stop` stops at once.
+	repeat: String,
+	shuffle: bool,
+	/// Opening a file also lists the other files of its folder.
+	load_siblings: bool,
 	// Audio
 	volume: f64,
 	muted: bool,
@@ -98,6 +112,14 @@ impl Settings {
 			big_step: 30,
 			resume_position: true,
 			pause_when_hidden: false,
+			show_playlist: true,
+			show_now_playing: false,
+			playlist_side: "left".to_owned(),
+			playlist_width: 300,
+			playlist_on_hover: true,
+			repeat: "off".to_owned(),
+			shuffle: false,
+			load_siblings: true,
 			volume: 100.0,
 			muted: false,
 			volume_step: 5,
@@ -122,6 +144,7 @@ impl Settings {
 		self.small_step = self.small_step.clamp(1, 600);
 		self.medium_step = self.medium_step.clamp(1, 600);
 		self.big_step = self.big_step.clamp(1, 600);
+		self.playlist_width = self.playlist_width.clamp(180, 1000);
 		self.volume = self.volume.clamp(0.0, 100.0);
 		self.volume_step = self.volume_step.clamp(1, 25);
 		self.subtitle_size = self.subtitle_size.clamp(10, 150);
@@ -176,6 +199,22 @@ impl Settings {
 		Member = pause_when_hidden,
 		Notify = changed
 	);
+	qproperty!("showPlaylist", Member = show_playlist, Notify = changed);
+	qproperty!(
+		"showNowPlaying",
+		Member = show_now_playing,
+		Notify = changed
+	);
+	qproperty!("playlistSide", Member = playlist_side, Notify = changed);
+	qproperty!("playlistWidth", Member = playlist_width, Notify = changed);
+	qproperty!(
+		"playlistOnHover",
+		Member = playlist_on_hover,
+		Notify = changed
+	);
+	qproperty!("repeat", Member = repeat, Notify = changed);
+	qproperty!("shuffle", Member = shuffle, Notify = changed);
+	qproperty!("loadSiblings", Member = load_siblings, Notify = changed);
 	qproperty!("volume", Member = volume, Notify = changed);
 	qproperty!("muted", Member = muted, Notify = changed);
 	qproperty!("volumeStep", Member = volume_step, Notify = changed);

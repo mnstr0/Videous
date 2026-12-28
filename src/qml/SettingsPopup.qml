@@ -13,11 +13,13 @@ AppPopup {
     id: root
 
     required property var backend
+    required property Actions actions
 
     readonly property var pages: [
         { title: "Appearance", component: appearance },
         { title: "General", component: general },
         { title: "Playback", component: playback },
+        { title: "Playlist", component: playlist },
         { title: "Audio", component: audio },
         { title: "Subtitles", component: subtitles },
         { title: "About", component: about }
@@ -71,6 +73,7 @@ AppPopup {
     Component { id: appearance; AppearancePage {} }
     Component { id: general; GeneralPage {} }
     Component { id: playback; PlaybackPage {} }
+    Component { id: playlist; PlaylistPage { actions: root.actions } }
     Component { id: audio; AudioPage {} }
     Component { id: subtitles; SubtitlesPage {} }
     Component { id: about; AboutPage { backend: root.backend } }

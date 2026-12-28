@@ -14,8 +14,13 @@ Item {
     property bool shortcutsEnabled: true
 
     signal openFileRequested()
+    signal openFolderRequested()
+    signal addFilesRequested()
+    signal addFolderRequested()
+    signal savePlaylistRequested()
     signal settingsRequested()
     signal selectThemeRequested()
+    signal playlistRequested()
     signal toggleFullscreenRequested()
     signal exitFullscreenRequested()
 
@@ -27,14 +32,66 @@ Item {
         }
     }
 
+    function skip(forward: bool) : void {
+        if (!Playlists.step(forward, Settings.shuffle, Settings.repeat === "all")) {
+            video.message(forward ? "This is the last file" : "This is the first file")
+        }
+    }
+
+    // What to do when a file has played to its end. mpv itself repeats a file.
+    function finish() : void {
+        if (Settings.repeat === "off" || Settings.repeat === "all") {
+            Playlists.step(true, Settings.shuffle, Settings.repeat === "all")
+        }
+    }
+
+    readonly property var repeatModes: [
+        { id: "off", label: "Stop after the last file" },
+        { id: "all", label: "Repeat the playlist" },
+        { id: "one", label: "Repeat the file" },
+        { id: "stop", label: "Stop after each file" }
+    ]
+
+    function repeatText() : string {
+        return repeatModes.find(mode => mode.id === Settings.repeat)?.label ?? ""
+    }
+
+    function changeRepeat() : void {
+        const now = repeatModes.findIndex(mode => mode.id === Settings.repeat)
+        Settings.repeat = repeatModes[(now + 1) % repeatModes.length].id
+        video.message(repeatText())
+    }
+
+    function toggleShuffle() : void {
+        Settings.shuffle = !Settings.shuffle
+        Playlists.reshuffle()
+        video.message(Settings.shuffle ? "Shuffle on" : "Shuffle off")
+    }
+
+    function playPause() : void {
+        if (video.hasFile) {
+            video.playPause()
+        } else {
+            Playlists.playLast()
+        }
+    }
+
     function trigger(name: string) : void {
         switch (name) {
         case "openFile": openFileRequested(); break
+        case "openFolder": openFolderRequested(); break
+        case "addFiles": addFilesRequested(); break
+        case "addFolder": addFolderRequested(); break
+        case "savePlaylist": savePlaylistRequested(); break
         case "settings": settingsRequested(); break
         case "selectTheme": selectThemeRequested(); break
         case "quit": Qt.quit(); break
-        case "playPause": video.playPause(); break
+        case "playPause": playPause(); break
         case "stop": video.stop(); break
+        case "next": skip(true); break
+        case "previous": skip(false); break
+        case "repeat": changeRepeat(); break
+        case "shuffle": toggleShuffle(); break
         case "seekForwardSmall": jump(Settings.smallStep); break
         case "seekBackwardSmall": jump(-Settings.smallStep); break
         case "seekForwardMedium": jump(Settings.mediumStep); break
@@ -50,6 +107,8 @@ Item {
         case "volumeUp": video.changeVolume(video.volume + Settings.volumeStep); break
         case "volumeDown": video.changeVolume(video.volume - Settings.volumeStep); break
         case "mute": video.toggleMute(); break
+        case "playlist": playlistRequested(); break
+        case "nowPlaying": Settings.showNowPlaying = !Settings.showNowPlaying; break
         case "toggleFullscreen": toggleFullscreenRequested(); break
         case "exitFullscreen": exitFullscreenRequested(); break
         }
@@ -71,7 +130,8 @@ Item {
 
     // "Mute (V)"
     function tooltip(name: string) : string {
-        return text(name) + " (" + shortcutText(name) + ")"
+        const keys = shortcutText(name)
+        return keys !== "" ? text(name) + " (" + keys + ")" : text(name)
     }
 
     Instantiator {

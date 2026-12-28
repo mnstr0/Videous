@@ -4,13 +4,16 @@ import QtQuick
 import QtQuick.Layouts
 import videous
 
-// Play and stop, the title and time, and the volume.
+// The playback buttons, the title and time, and the volume.
 Rectangle {
     id: root
 
     required property var backend
     required property MpvVideo video
     required property Actions actions
+
+    // Whether there is something to play.
+    readonly property bool hasFiles: Playlists.summary !== "" || Playlists.playingTitle !== ""
 
     implicitHeight: 36
     color: Theme.background
@@ -31,9 +34,15 @@ Rectangle {
         spacing: 4
 
         IconButton {
+            iconName: "skip-back"
+            tooltip: root.actions.tooltip("previous")
+            enabled: root.hasFiles
+            onClicked: root.actions.trigger("previous")
+        }
+        IconButton {
             iconName: root.video.playing ? "pause" : "play"
             tooltip: root.actions.tooltip("playPause")
-            enabled: root.video.hasFile
+            enabled: root.video.hasFile || root.hasFiles
             onClicked: root.actions.trigger("playPause")
         }
         IconButton {
@@ -41,6 +50,24 @@ Rectangle {
             tooltip: root.actions.tooltip("stop")
             enabled: root.video.hasFile
             onClicked: root.actions.trigger("stop")
+        }
+        IconButton {
+            iconName: "skip-forward"
+            tooltip: root.actions.tooltip("next")
+            enabled: root.hasFiles
+            onClicked: root.actions.trigger("next")
+        }
+        IconButton {
+            iconName: "shuffle"
+            tooltip: root.actions.tooltip("shuffle")
+            lit: Settings.shuffle
+            onClicked: root.actions.trigger("shuffle")
+        }
+        IconButton {
+            iconName: Settings.repeat === "one" || Settings.repeat === "stop" ? "repeat-1" : "repeat"
+            tooltip: root.actions.repeatText() + " (" + root.actions.shortcutText("repeat") + ")"
+            lit: Settings.repeat !== "off"
+            onClicked: root.actions.trigger("repeat")
         }
 
         Text {

@@ -26,6 +26,8 @@ MpvItem {
     property real frameRate: 0
     property string videoCodec: ""
     property string audioCodec: ""
+    property int sampleRate: 0
+    property string channels: ""
 
     property real speed: 1
 
@@ -55,6 +57,8 @@ MpvItem {
         case "speed": speed = value ?? 1; break
         case "current-tracks/video/codec": videoCodec = value ?? ""; break
         case "current-tracks/audio/codec": audioCodec = value ?? ""; break
+        case "audio-params/samplerate": sampleRate = value ?? 0; break
+        case "audio-params/hr-channels": channels = value ?? ""; break
         }
     }
     onPlaybackFailed: failed = true
@@ -64,6 +68,7 @@ MpvItem {
     MpvOption { video: root; name: "hwdec"; value: Settings.hardwareDecoding }
     MpvOption { video: root; name: "volume"; value: Settings.volume }
     MpvOption { video: root; name: "mute"; value: Settings.muted }
+    MpvOption { video: root; name: "loop-file"; value: Settings.repeat === "one" ? "inf" : "no" }
     MpvOption { video: root; name: "alang"; value: Settings.audioLanguage }
     MpvOption { video: root; name: "slang"; value: Settings.subtitleLanguage }
     MpvOption { video: root; name: "sub-auto"; value: "fuzzy" }
@@ -80,6 +85,14 @@ MpvItem {
         name: "screenshot-dir"
         value: Settings.screenshotFolder !== "" ? Settings.screenshotFolder
                : decodeURIComponent(Core.StandardPaths.writableLocation(Core.StandardPaths.PicturesLocation).toString().replace("file://", ""))
+    }
+
+    property bool replaying: false
+    onAtEndChanged: {
+        if (!atEnd && replaying) {
+            replaying = false
+            setProperty("pause", false)
+        }
     }
 
     // Pause while the window is hidden, and carry on when it is back.
@@ -102,13 +115,16 @@ MpvItem {
         onTriggered: root.rememberPosition()
     }
 
+    // Playlists.play and Playlists.open lead here.
     function openFile(newPath: string) : void {
         rememberPosition()
         failed = false
+        replaying = false
         path = newPath
         const start = Settings.resumePosition ? History.position(newPath) : 0
-        const options = "start=" + start + ",sid=" + (Settings.showSubtitles ? "auto" : "no")
-        setProperty("pause", false)
+        // "pause=no" has to be sent along with the file. Sent on its own at the end
+        // of the last file, mpv may pause again before it gets to this one.
+        const options = "pause=no,start=" + start + ",sid=" + (Settings.showSubtitles ? "auto" : "no")
         command(["loadfile", newPath, "replace", "-1", options])
         History.opened(newPath)
         if (start > 0) {
@@ -128,9 +144,10 @@ MpvItem {
             return
         }
         if (atEnd) {
-            // Play again from the start.
+            // Play again from the start. At the end mpv keeps itself paused, so
+            // carry on only once it has left the end.
+            replaying = true
             seekTo(0)
-            setProperty("pause", false)
         } else {
             setProperty("pause", !paused)
         }

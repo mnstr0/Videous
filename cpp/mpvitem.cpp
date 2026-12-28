@@ -25,6 +25,8 @@ static const QStringList OBSERVED{
     u"container-fps"_s,
     u"current-tracks/video/codec"_s,
     u"current-tracks/audio/codec"_s,
+    u"audio-params/samplerate"_s,
+    u"audio-params/hr-channels"_s,
     u"speed"_s,
     u"vo-configured"_s,
 };

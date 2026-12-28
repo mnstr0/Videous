@@ -4,12 +4,27 @@ import QtQuick
 import QtQuick.Layouts
 import videous
 
-// Details of the open file, and how it is decoded.
+// Details of the open file and how it is decoded, the size of the playlist, and
+// a button for the panel at each side.
 Rectangle {
     id: root
 
     required property var backend
     required property MpvVideo video
+    required property Actions actions
+
+    component PanelButton: IconButton {
+        required property bool atLeft
+
+        readonly property bool isPlaylist: (Settings.playlistSide === "left") === atLeft
+        readonly property bool shown: isPlaylist ? Settings.showPlaylist : Settings.showNowPlaying
+        readonly property string actionName: isPlaylist ? "playlist" : "nowPlaying"
+
+        implicitHeight: 24
+        iconName: "panel-" + (atLeft ? "left" : "right") + (shown ? "-close" : "-open")
+        tooltip: root.actions.tooltip(actionName)
+        onClicked: root.actions.trigger(actionName)
+    }
 
     implicitHeight: 26
     color: Theme.background
@@ -23,10 +38,12 @@ Rectangle {
     RowLayout {
         anchors {
             fill: parent
-            leftMargin: 12
-            rightMargin: 12
+            leftMargin: 6
+            rightMargin: 6
         }
         spacing: 12
+
+        PanelButton { atLeft: true }
 
         Text {
             Layout.fillWidth: true
@@ -58,5 +75,12 @@ Rectangle {
         Item {
             Layout.fillWidth: true
         }
+        Text {
+            text: Playlists.summary
+            color: Theme.mutedText
+            font.family: Theme.monoFontFamily
+            font.pixelSize: 12
+        }
+        PanelButton { atLeft: false }
     }
 }
