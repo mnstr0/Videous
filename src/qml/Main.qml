@@ -215,6 +215,7 @@ ApplicationWindow {
         backend: root.backend
         video: player
         shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open && !settingsPopup.visible && !playlistPanel.menuOpen
+                          && !videoMenu.visible
 
         onOpenFileRequested: {
             root.message = ""
@@ -246,6 +247,7 @@ ApplicationWindow {
             fileDialog.show("Add Subtitle File", "Subtitles", root.backend.subtitlePatterns())
         }
         onPlaylistRequested: root.togglePlaylist()
+        onContextMenuRequested: videoMenu.popup()
         onSettingsRequested: settingsPopup.open()
         onSelectThemeRequested: settingsPopup.selectTheme()
         onToggleFullscreenRequested: root.toggleFullscreen()
@@ -324,9 +326,8 @@ ApplicationWindow {
                     visible: !player.hasFile || root.message !== ""
                     text: root.message !== "" ? root.message
                           : player.failed ? "This file could not be played"
-                          : Playlists.playingTitle !== "" ? "Press " + appActions.shortcutText("playPause")
-                                                            + " to play " + Playlists.playingTitle
-                          : "Press " + appActions.shortcutText("openFile") + " to open a video"
+                          : Playlists.playingTitle !== "" ? appActions.withShortcut("Play " + Playlists.playingTitle, "playPause")
+                          : appActions.withShortcut("Open a video", "openFile")
                     color: player.failed || root.message !== "" ? Theme.danger : Theme.mutedText
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
@@ -350,16 +351,87 @@ ApplicationWindow {
                     id: mouse
 
                     property bool resting: false
+                    // What a double-click has to undo, because its first half
+                    // already ran as a single click.
+                    property string undo: ""
+
+                    // A click outside an open menu closes it, and then arrives
+                    // here too. It should do nothing else.
+                    readonly property bool menuOpen: titleBar.menuOpen || playlistPanel.menuOpen
+                    property bool menuJustClosed: false
+                    property bool closesMenu: false
+
+                    onMenuOpenChanged: {
+                        menuJustClosed = !menuOpen
+                        Qt.callLater(() => menuJustClosed = false)
+                    }
+
+                    function nameOf(button: int) : string {
+                        switch (button) {
+                        case Qt.LeftButton: return "Left"
+                        case Qt.MiddleButton: return "Middle"
+                        case Qt.RightButton: return "Right"
+                        case Qt.BackButton: return "Back"
+                        case Qt.ForwardButton: return "Forward"
+                        }
+                        return ""
+                    }
+                    function click(button: int) : void {
+                        const action = appActions.mouse[nameOf(button)]
+                        // With no file open, Play starts one, which Pause doesn't undo.
+                        const canUndo = appActions.switches.includes(action) && (action !== "playPause" || player.hasFile)
+                        undo = canUndo ? action : ""
+                        appActions.trigger(action)
+                    }
+                    function doubleClick(button: int) : void {
+                        const action = appActions.mouse["Double" + nameOf(button)] ?? ""
+                        if (action === "") {
+                            click(button)
+                            return
+                        }
+                        appActions.trigger(undo)
+                        appActions.trigger(action)
+                    }
+                    function turnWheel(direction: int, modifiers: int) : void {
+                        const held = modifiers & Qt.AltModifier ? "Alt" : modifiers & Qt.ShiftModifier ? "Shift"
+                                     : modifiers & Qt.ControlModifier ? "Ctrl" : ""
+                        appActions.trigger(appActions.mouse[held + (direction > 0 ? "WheelUp" : "WheelDown")])
+                    }
 
                     anchors.fill: parent
                     hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton | Qt.BackButton | Qt.ForwardButton
                     cursorShape: root.fullscreen && resting ? Qt.BlankCursor : Qt.ArrowCursor
                     onPositionChanged: {
                         resting = false
                         restTimer.restart()
                     }
-                    onPressed: player.forceActiveFocus()
-                    onDoubleClicked: appActions.trigger("toggleFullscreen")
+                    onPressed: {
+                        player.forceActiveFocus()
+                        closesMenu = menuJustClosed
+                    }
+                    onClicked: event => {
+                        if (!closesMenu) {
+                            click(event.button)
+                        }
+                    }
+                    onDoubleClicked: event => doubleClick(event.button)
+
+                    WheelSteps {
+                        onStepped: (direction, modifiers) => mouse.turnWheel(direction, modifiers)
+                    }
+                    // With Alt held, Qt reports the wheel as turning sideways.
+                    WheelSteps {
+                        orientation: Qt.Horizontal
+                        acceptedModifiers: Qt.AltModifier
+                        onStepped: (direction, modifiers) => mouse.turnWheel(direction, modifiers)
+                    }
+                    VideoMenu {
+                        id: videoMenu
+
+                        actions: appActions
+                        video: player
+                    }
 
                     Timer {
                         id: restTimer

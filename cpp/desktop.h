@@ -20,4 +20,7 @@ public:
     Q_INVOKABLE QStringList moveToTrash(const QStringList &paths);
     // Never replaces another file. Returns what went wrong, or nothing.
     Q_INVOKABLE QString renameFile(const QString &oldPath, const QString &newPath);
+    // The name of a pressed key, such as "Ctrl+S". Empty for Shift and the like
+    // on their own.
+    Q_INVOKABLE QString keyText(int key, int modifiers) const;
 };

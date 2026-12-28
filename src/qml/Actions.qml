@@ -22,8 +22,49 @@ Item {
     signal selectThemeRequested()
     signal addSubtitleRequested()
     signal playlistRequested()
+    signal contextMenuRequested()
     signal toggleFullscreenRequested()
     signal exitFullscreenRequested()
+
+    // Copies of what `Shortcuts` holds, because QML can't tell by itself when
+    // the answer of a function changes.
+    readonly property var names: backend.actionNames()
+    property var keys: ({})
+    property var changedKeys: []
+    property var mouse: ({})
+
+    // What the mouse can be set to do.
+    readonly property var choices: [{ id: "", label: "Nothing" }, ...names.map(name => ({ id: name, label: text(name) }))]
+
+    // Actions that undo themselves when they run twice.
+    readonly property var switches: ["playPause", "mute", "shuffle", "subtitleToggle", "playlist", "nowPlaying",
+                                     "toggleFullscreen"]
+
+    // An object with what `find` returns for each name.
+    function table(names: var, find: var) : var {
+        const found = {}
+        names.forEach(name => found[name] = find(name))
+        return found
+    }
+
+    function readShortcuts() : void {
+        keys = table(names, name => Shortcuts.keys(name))
+        changedKeys = names.filter(name => Shortcuts.hasChangedKeys(name))
+        mouse = table(Shortcuts.mouseInputs(), input => Shortcuts.mouseAction(input))
+    }
+
+    Component.onCompleted: readShortcuts()
+
+    Connections {
+        target: Shortcuts
+
+        function onChanged() : void {
+            root.readShortcuts()
+        }
+        function onProblem(text: string) : void {
+            root.video.message(text)
+        }
+    }
 
     function jump(seconds: int) : void {
         if (video.hasFile) {
@@ -118,6 +159,7 @@ Item {
         case "addSubtitle": if (video.hasFile) { addSubtitleRequested() } break
         case "playlist": playlistRequested(); break
         case "nowPlaying": Settings.showNowPlaying = !Settings.showNowPlaying; break
+        case "contextMenu": contextMenuRequested(); break
         case "toggleFullscreen": toggleFullscreenRequested(); break
         case "exitFullscreen": exitFullscreenRequested(); break
         }
@@ -125,8 +167,12 @@ Item {
 
     // The first key of an action, as shown in menus.
     function shortcutText(name: string) : string {
-        const keys = backend.actionKeys(name)
-        return keys.length > 0 ? keys[0] : ""
+        return keys[name]?.[0] ?? ""
+    }
+
+    // "A and D", for two actions that belong together.
+    function shortcutPair(first: string, second: string) : string {
+        return [shortcutText(first), shortcutText(second)].filter(key => key !== "").join(" and ")
     }
 
     // The name of an action, as shown in menus.
@@ -139,16 +185,20 @@ Item {
 
     // "Mute (V)"
     function tooltip(name: string) : string {
-        const keys = shortcutText(name)
-        return keys !== "" ? text(name) + " (" + keys + ")" : text(name)
+        return withShortcut(text(name), name)
+    }
+
+    function withShortcut(words: string, name: string) : string {
+        const key = shortcutText(name)
+        return key !== "" ? words + " (" + key + ")" : words
     }
 
     Instantiator {
-        model: root.backend.actionNames()
+        model: root.names
         delegate: Shortcut {
             required property string modelData
 
-            sequences: root.backend.actionKeys(modelData)
+            sequences: root.keys[modelData] ?? []
             enabled: root.shortcutsEnabled
             onActivated: root.trigger(modelData)
         }

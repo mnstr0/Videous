@@ -10,6 +10,7 @@ mod native;
 mod playlist;
 mod playlists;
 mod settings;
+mod shortcuts;
 mod sorting;
 mod store;
 mod theme;
@@ -25,6 +26,7 @@ use qtbridge::{QApp, qobject, qresource};
 use history::History;
 use playlists::Playlists;
 use settings::Settings;
+use shortcuts::Shortcuts;
 use theme::Theme;
 
 /// The QML files and icons, packed by `build.rs`.
@@ -76,13 +78,6 @@ impl Backend {
 	#[qslot(qml_name = "actionText")]
 	fn action_text(&self, name: String) -> String {
 		actions::find(&name).map_or_else(String::new, |a| a.text.to_owned())
-	}
-
-	#[qslot(qml_name = "actionKeys")]
-	fn action_keys(&self, name: String) -> Vec<String> {
-		actions::find(&name).map_or_else(Vec::new, |a| {
-			a.keys.iter().map(|key| (*key).to_owned()).collect()
-		})
 	}
 
 	/// Patterns such as `*.mkv` for the file dialog.
@@ -160,6 +155,7 @@ fn run() -> Result<i32, String> {
 		.register::<History>()
 		.register::<Playlists>()
 		.register::<Settings>()
+		.register::<Shortcuts>()
 		.register::<Theme>()
 		.set_initial_object("backend", backend)
 		.load_qml_from_file("qrc:/qml/Main.qml")

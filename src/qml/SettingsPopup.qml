@@ -22,6 +22,8 @@ AppPopup {
         { title: "Playlist", component: playlist },
         { title: "Audio", component: audio },
         { title: "Subtitles", component: subtitles },
+        { title: "Mouse", component: mouse },
+        { title: "Shortcuts", component: shortcuts },
         { title: "About", component: about }
     ]
     property int pageIndex: 0
@@ -72,10 +74,12 @@ AppPopup {
 
     Component { id: appearance; AppearancePage {} }
     Component { id: general; GeneralPage {} }
-    Component { id: playback; PlaybackPage {} }
+    Component { id: playback; PlaybackPage { actions: root.actions } }
     Component { id: playlist; PlaylistPage { actions: root.actions } }
     Component { id: audio; AudioPage {} }
     Component { id: subtitles; SubtitlesPage {} }
+    Component { id: mouse; MousePage { actions: root.actions } }
+    Component { id: shortcuts; ShortcutsPage { actions: root.actions } }
     Component { id: about; AboutPage { backend: root.backend } }
 
     FocusScope {

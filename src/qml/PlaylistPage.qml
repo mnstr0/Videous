@@ -15,7 +15,7 @@ SettingsPage {
 
         SettingsRow {
             title: "Repeat"
-            description: "What happens when a file ends. R changes it too."
+            description: root.actions.withShortcut("What happens when a file ends", "repeat")
 
             AppDropdown {
                 options: root.actions.repeatModes

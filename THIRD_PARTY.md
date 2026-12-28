@@ -23,8 +23,8 @@ Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 | `src/qml/PlaylistPanel.qml` | `src/Playlist/Playlist.qml`, `src/Playlist/PlaylistItemContextMenu.qml` (menus) |
 | `src/qml/PlaylistTabs.qml` | `src/Playlist/PlaylistTabDelegate.qml`, `src/Playlist/PlaylistTabBar.qml` (menus) |
 
-`src/actions.rs` and `src/qml/Actions.qml` follow Haruna's idea of named actions, and
-`cpp/mpvitem.cpp` its redraw after Stop. No code was copied for those.
+`src/actions.rs` and `src/qml/Actions.qml` follow Haruna's idea of named actions,
+`src/shortcuts.rs` its named mouse inputs, and `cpp/mpvitem.cpp` its redraw after Stop. No code was copied for those.
 
 ## Audious
 

@@ -55,18 +55,7 @@ Slider {
         }
     }
 
-    WheelHandler {
-        property real turned: 0
-
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: event => {
-            // One notch is 120. Finer wheels send parts of it, which add up.
-            turned += event.angleDelta.y
-            const notches = Math.trunc(turned / 120)
-            turned -= notches * 120
-            for (let i = 0; i < Math.abs(notches); ++i) {
-                root.wheelStep(Math.sign(notches))
-            }
-        }
+    WheelSteps {
+        onStepped: direction => root.wheelStep(direction)
     }
 }

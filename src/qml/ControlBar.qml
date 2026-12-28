@@ -65,7 +65,7 @@ Rectangle {
         }
         IconButton {
             iconName: Settings.repeat === "one" || Settings.repeat === "stop" ? "repeat-1" : "repeat"
-            tooltip: root.actions.repeatText() + " (" + root.actions.shortcutText("repeat") + ")"
+            tooltip: root.actions.withShortcut(root.actions.repeatText(), "repeat")
             lit: Settings.repeat !== "off"
             onClicked: root.actions.trigger("repeat")
         }

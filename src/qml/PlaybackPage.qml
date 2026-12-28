@@ -4,6 +4,10 @@ import QtQuick
 import videous
 
 SettingsPage {
+    id: root
+
+    required property Actions actions
+
     title: "Playback"
 
     SettingsGroup {
@@ -30,7 +34,7 @@ SettingsPage {
 
         SettingsRow {
             title: "Small step"
-            description: "A and D"
+            description: root.actions.shortcutPair("seekBackwardSmall", "seekForwardSmall")
 
             AppNumber {
                 value: Settings.smallStep
@@ -42,7 +46,7 @@ SettingsPage {
         }
         SettingsRow {
             title: "Medium step"
-            description: "Ctrl+Left and Ctrl+Right"
+            description: root.actions.shortcutPair("seekBackwardMedium", "seekForwardMedium")
 
             AppNumber {
                 value: Settings.mediumStep
@@ -54,7 +58,7 @@ SettingsPage {
         }
         SettingsRow {
             title: "Big step"
-            description: "S and W"
+            description: root.actions.shortcutPair("seekBackwardBig", "seekForwardBig")
 
             AppNumber {
                 value: Settings.bigStep

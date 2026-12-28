@@ -4,14 +4,15 @@
 //!
 //! As in Haruna, each action has a name, and buttons, menus and keys all use
 //! that name. What an action does is in `src/qml/Actions.qml`. The default
-//! keys follow Audious.
+//! keys follow Audious, and `src/shortcuts.rs` has the user's own.
 
 pub struct Action {
 	pub name: &'static str,
 	/// The text shown in menus and tooltips. Actions.qml replaces `{small}`,
 	/// `{medium}` and `{big}` with the seek steps from the settings.
 	pub text: &'static str,
-	/// The keys that run it, in Qt's notation. The first is shown in menus.
+	/// The keys that usually run it, in Qt's notation. The first is shown in
+	/// menus. A sign that needs Shift is written as itself: `#`, not `Shift+3`.
 	pub keys: &'static [&'static str],
 }
 
@@ -49,8 +50,8 @@ pub const ACTIONS: &[Action] = &[
 	action("volumeUp", "Volume Up", &["Shift+W", "Shift+Up"]),
 	action("volumeDown", "Volume Down", &["Shift+S", "Shift+Down"]),
 	action("mute", "Mute", &["V"]),
-	action("audioNext", "Next Audio Track", &["Shift+3"]),
-	action("audioPrevious", "Previous Audio Track", &["Shift+2"]),
+	action("audioNext", "Next Audio Track", &["#"]),
+	action("audioPrevious", "Previous Audio Track", &["@"]),
 	action("subtitleToggle", "Show Subtitles", &["Ctrl+S"]),
 	action("subtitleNext", "Next Subtitle Track", &["J"]),
 	action("subtitlePrevious", "Previous Subtitle Track", &["Shift+J"]),
@@ -59,6 +60,7 @@ pub const ACTIONS: &[Action] = &[
 	action("addSubtitle", "Add Subtitle File…", &["Ctrl+Shift+O"]),
 	action("playlist", "Playlist", &["Ctrl+P"]),
 	action("nowPlaying", "Now Playing", &["Ctrl+Shift+B"]),
+	action("contextMenu", "Video Menu", &["Menu"]),
 	action("toggleFullscreen", "Full Screen", &["F11", "F"]),
 	action("exitFullscreen", "Leave Full Screen", &["Esc"]),
 ];
