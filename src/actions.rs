@@ -28,6 +28,7 @@ pub const ACTIONS: &[Action] = &[
 	action("savePlaylist", "Save a Copy…", &[]),
 	action("settings", "Settings…", &["Ctrl+Shift+S"]),
 	action("selectTheme", "Select Theme…", &["Shift+T"]),
+	action("about", "About Videous…", &[]),
 	action("quit", "Quit", &["Ctrl+Q"]),
 	action("playPause", "Play / Pause", &["Space"]),
 	action("stop", "Stop", &["Shift+Space"]),

@@ -215,7 +215,7 @@ ApplicationWindow {
         backend: root.backend
         video: player
         shortcutsEnabled: !titleBar.menuOpen && !fileDialog.open && !settingsPopup.visible && !playlistPanel.menuOpen
-                          && !videoMenu.visible
+                          && !videoMenu.visible && !aboutPopup.visible
 
         onOpenFileRequested: {
             root.message = ""
@@ -250,6 +250,7 @@ ApplicationWindow {
         onContextMenuRequested: videoMenu.popup()
         onSettingsRequested: settingsPopup.open()
         onSelectThemeRequested: settingsPopup.selectTheme()
+        onAboutRequested: aboutPopup.open()
         onToggleFullscreenRequested: root.toggleFullscreen()
         onExitFullscreenRequested: root.exitFullscreen()
     }
@@ -269,6 +270,11 @@ ApplicationWindow {
 
         backend: root.backend
         actions: appActions
+    }
+    AboutPopup {
+        id: aboutPopup
+
+        backend: root.backend
     }
 
     // The window's thin outline, needed because the desktop draws no frame.

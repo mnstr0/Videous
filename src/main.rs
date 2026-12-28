@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+mod about;
 mod actions;
 mod format;
 mod history;
@@ -32,23 +33,6 @@ use theme::Theme;
 /// The QML files and icons, packed by `build.rs`.
 static RESOURCES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/videous.rcc"));
 
-/// Shown on the About page. The licenses ask for their text to go with the app.
-const CREDITS: &str = concat!(
-	include_str!("../THIRD_PARTY.md"),
-	"\n\n## License texts\n\n### Lucide\n\n",
-	include_str!("../assets/icons/LICENSE-LUCIDE"),
-	"\n\n### Catppuccin\n\n",
-	include_str!("../assets/themes/LICENSE-catppuccin"),
-	"\n\n### Dracula\n\n",
-	include_str!("../assets/themes/LICENSE-dracula"),
-	"\n\n### Nightfox\n\n",
-	include_str!("../assets/themes/LICENSE-nightfox"),
-	"\n\n### One Dark and One Light\n\n",
-	include_str!("../assets/themes/LICENSE-one"),
-	"\n\n### Tokyo Night\n\n",
-	include_str!("../assets/themes/LICENSE-tokyo-night"),
-);
-
 /// The Rust object that the QML window can read from and call.
 #[derive(Default)]
 struct Backend {
@@ -65,9 +49,20 @@ impl Backend {
 		env!("CARGO_PKG_VERSION").to_owned()
 	}
 
-	#[qslot]
-	fn credits(&self) -> String {
-		CREDITS.to_owned()
+	/// What the license window lists, in order.
+	#[qslot(qml_name = "noticeNames")]
+	fn notice_names(&self) -> Vec<String> {
+		about::NOTICES.iter().map(|n| n.name.to_owned()).collect()
+	}
+
+	#[qslot(qml_name = "noticeCredit")]
+	fn notice_credit(&self, name: String) -> String {
+		about::find(&name).map_or_else(String::new, |n| n.credit.to_owned())
+	}
+
+	#[qslot(qml_name = "noticeLicense")]
+	fn notice_license(&self, name: String) -> String {
+		about::find(&name).map_or_else(String::new, |n| n.license.to_owned())
 	}
 
 	#[qslot(qml_name = "actionNames")]

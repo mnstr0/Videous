@@ -166,20 +166,5 @@ AppPopup {
             active: root.visible
             sourceComponent: root.pages[root.pageIndex].component
         }
-        Connections {
-            target: keys.Window.window
-
-            // Keep the control that has the keyboard in view.
-            function onActiveFocusItemChanged() : void {
-                const page = loader.item as SettingsPage
-                const item = keys.Window.activeFocusItem
-                for (let above = item; page && above; above = above.parent) {
-                    if (above === page) {
-                        page.reveal(item)
-                        return
-                    }
-                }
-            }
-        }
     }
 }

@@ -20,6 +20,7 @@ Item {
     signal savePlaylistRequested()
     signal settingsRequested()
     signal selectThemeRequested()
+    signal aboutRequested()
     signal addSubtitleRequested()
     signal playlistRequested()
     signal contextMenuRequested()
@@ -127,6 +128,7 @@ Item {
         case "savePlaylist": savePlaylistRequested(); break
         case "settings": settingsRequested(); break
         case "selectTheme": selectThemeRequested(); break
+        case "about": aboutRequested(); break
         case "quit": Qt.quit(); break
         case "playPause": playPause(); break
         case "stop": video.stop(); break

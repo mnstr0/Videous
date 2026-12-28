@@ -36,6 +36,7 @@ Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 | `src/store.rs` | `crates/audious-library/src/paths.rs`, `crates/audious-library/src/settings.rs` |
 | `assets/icons/` | `crates/audious-gui/assets/icons/` (unchanged) |
 | `assets/themes/` | `crates/audious-gui/assets/themes/` (unchanged) |
+| `src/about.rs`, `src/qml/AboutText.qml` | `crates/audious-gui/src/about_dialog.rs` (what the About window shows) |
 
 The QML widgets copy the sizes and look of Audious's own, but none of its code.
 
@@ -56,3 +57,9 @@ own format.
 | Nightfox | <https://github.com/cange/nightfox.zed>, Copyright (c) 2024 Christian Angermann |
 | One Dark, One Light | <https://github.com/zed-industries/zed>, Copyright (c) 2014 GitHub Inc. |
 | Tokyo Night | <https://github.com/ssaunderss/zed-tokyo-night>, Copyright (c) 2024 Austin Saunders |
+
+## Rust libraries
+
+Qt Bridge for Rust, Copyright The Qt Company Ltd., is under the LGPL-3.0, in
+`assets/licenses/LICENSE-qtbridge`. All other libraries and their licenses are in
+`assets/licenses/LICENSE-rust-crates`, written by `scripts/update-crate-licenses.py`.

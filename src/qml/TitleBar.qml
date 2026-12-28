@@ -14,7 +14,7 @@ Rectangle {
     required property bool fullscreen
 
     readonly property bool menuOpen: fileMenu.visible || playbackMenu.visible || audioMenu.visible
-                                     || subtitleMenu.visible || viewMenu.visible
+                                     || subtitleMenu.visible || viewMenu.visible || aboutMenu.visible
 
     implicitHeight: 34
     color: Theme.background
@@ -169,6 +169,12 @@ Rectangle {
             AppMenuSeparator {}
             ActionItem { actions: root.actions; actionName: "toggleFullscreen" }
             ActionItem { actions: root.actions; actionName: "selectTheme" }
+        }
+        AppMenu {
+            id: aboutMenu
+
+            title: "About"
+            ActionItem { actions: root.actions; actionName: "about" }
         }
     }
 
