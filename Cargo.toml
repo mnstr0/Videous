@@ -1,0 +1,18 @@
+[package]
+name = "videous"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A local video player for Linux, modeled on KDE's Haruna"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# Connects Rust code to the QML user interface.
+qtbridge = "0.4"
+# Gives us setlocale(), which the Rust standard library does not offer.
+libc = "0.2"
+
+[build-dependencies]
+# Compiles the small C++ video item in cpp/.
+cc = "1"
