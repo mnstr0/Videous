@@ -23,6 +23,7 @@ Rectangle {
         ["Length", video.duration > 0 ? backend.formatTime(video.duration) : ""],
         ["Video", backend.formatDetails(video.videoCodec, 0, 0, 0, "")],
         ["Picture", backend.formatDetails("", video.videoWidth, video.videoHeight, video.frameRate, "")],
+        ["HDR", video.hdrKind === "" ? "" : video.hdrKind + (video.hdrActive ? "" : ", shown in normal colors")],
         ["Decoder", video.videoCodec === "" ? "" : video.decoder === "no" ? "software" : video.decoder],
         ["Audio", backend.formatDetails("", 0, 0, 0, video.audioCodec)],
         ["Sound", video.sampleRate > 0 ? video.channels + " · " + video.sampleRate / 1000 + " kHz" : ""],

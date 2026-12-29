@@ -9,7 +9,7 @@ import videous.native
 
 // The video, with mpv's values as named properties and the commands the rest
 // of the window uses.
-MpvItem {
+HdrItem {
     id: root
 
     property bool idle: true
@@ -28,6 +28,18 @@ MpvItem {
     property string audioCodec: ""
     property int sampleRate: 0
     property string channels: ""
+
+    // The curve that turns the file's numbers into light, such as "pq".
+    property string gamma: ""
+    readonly property bool isHdr: gamma === "pq" || gamma === "hlg"
+    // "HDR10", "HLG", "Dolby Vision 8", or empty for normal video.
+    readonly property string hdrKind: {
+        if (!isHdr) {
+            return ""
+        }
+        const profile = tracks.find(track => track.type === "video" && track.selected)?.["dolby-vision-profile"] ?? 0
+        return profile > 0 ? "Dolby Vision " + profile : gamma === "hlg" ? "HLG" : "HDR10"
+    }
 
     property real speed: 1
     property real aspectRatio: 0
@@ -72,6 +84,7 @@ MpvItem {
         case "track-list": tracks = value ?? []; break
         case "sub-delay": subtitleDelay = value ?? 0; break
         case "video-params/aspect": aspectRatio = value ?? 0; break
+        case "video-params": gamma = value?.gamma ?? ""; break
         case "speed": speed = value ?? 1; break
         case "current-tracks/video/codec": videoCodec = value ?? ""; break
         case "current-tracks/audio/codec": audioCodec = value ?? ""; break
@@ -82,6 +95,8 @@ MpvItem {
     onPlaybackFailed: failed = true
     onSubtitleAdded: worked => message(worked ? "Subtitle file added" : "This subtitle file could not be read")
     onScreenshotDone: path => message(path !== "" ? "Saved " + path : "The screenshot could not be saved")
+
+    hdrWanted: Settings.hdr
 
     // Sent to mpv now and whenever the setting changes.
     MpvOption { video: root; name: "hwdec"; value: Settings.hwdec(Settings.hardwareDecoding) }

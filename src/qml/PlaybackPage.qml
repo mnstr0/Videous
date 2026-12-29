@@ -7,6 +7,7 @@ SettingsPage {
     id: root
 
     required property Actions actions
+    required property MpvVideo video
 
     title: "Playback"
 
@@ -29,6 +30,22 @@ SettingsPage {
                 ]
                 value: Settings.hardwareDecoding
                 onPicked: id => Settings.hardwareDecoding = id
+            }
+        }
+    }
+
+    SettingsGroup {
+        title: "Picture"
+
+        SettingsRow {
+            title: "HDR"
+            description: "Shows HDR videos with their full brightness and colors. "
+                         + (root.video.hdrScreen ? "Otherwise they are converted to normal colors."
+                            : "This screen is not in HDR mode, so they are converted to normal colors.")
+
+            AppSwitch {
+                on: Settings.hdr
+                onFlipped: on => Settings.hdr = on
             }
         }
     }

@@ -153,7 +153,7 @@ Column {
     }
     Project {
         name: "MpvQt by KDE (shows mpv in a Qt window)"
-        about: "By the author of Haruna. LGPL-2.1 or LGPL-3.0."
+        about: "By the author of Haruna. The drawing of HDR video is adapted from its code. LGPL-2.1 or LGPL-3.0."
         url: "https://invent.kde.org/libraries/mpvqt"
     }
     Project {
@@ -165,6 +165,12 @@ Column {
         name: "FFmpeg (reads the files)"
         about: "mpv decodes with it, and its ffprobe tool finds the lengths and titles in the playlist. LGPL-2.1-or-later or GPL, depending on how your system built it."
         url: "https://ffmpeg.org"
+    }
+
+    Project {
+        name: "Wayland protocols (HDR on the desktop)"
+        about: "Two protocol descriptions come with Videous. How the HDR video sits below the window follows VLC; only the idea is borrowed. MIT license."
+        url: "https://gitlab.freedesktop.org/wayland/wayland-protocols"
     }
 
     Heading { text: "Icons and themes" }

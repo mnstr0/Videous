@@ -42,6 +42,8 @@ pub struct Settings {
 	// Playback
 	/// Which part of the graphics card decodes video. See `hwdec`.
 	hardware_decoding: String,
+	/// Show HDR video in full brightness if the screen is in HDR mode.
+	hdr: bool,
 	/// Seek steps in seconds.
 	small_step: i32,
 	medium_step: i32,
@@ -110,6 +112,7 @@ impl Settings {
 			screenshot_folder: String::new(),
 			screenshot_format: "png".to_owned(),
 			hardware_decoding: "auto-safe".to_owned(),
+			hdr: true,
 			small_step: 5,
 			medium_step: 15,
 			big_step: 30,
@@ -214,6 +217,7 @@ impl Settings {
 		Member = hardware_decoding,
 		Notify = changed
 	);
+	qproperty!("hdr", Member = hdr, Notify = changed);
 	qproperty!("smallStep", Member = small_step, Notify = changed);
 	qproperty!("mediumStep", Member = medium_step, Notify = changed);
 	qproperty!("bigStep", Member = big_step, Notify = changed);

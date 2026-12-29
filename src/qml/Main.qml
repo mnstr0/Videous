@@ -26,7 +26,8 @@ ApplicationWindow {
     minimumHeight: 270
     // Shown at the end of start(), once it has its size and colors.
     visible: false
-    color: Theme.background
+    // HDR video is drawn below the window, so nothing may cover it there.
+    color: player.hdrActive ? "transparent" : Theme.background
     flags: Qt.Window | Qt.FramelessWindowHint
 
     onVisibilityChanged: visibility => {
@@ -270,6 +271,7 @@ ApplicationWindow {
 
         backend: root.backend
         actions: appActions
+        video: player
     }
     AboutPopup {
         id: aboutPopup
@@ -284,7 +286,7 @@ ApplicationWindow {
         readonly property int line: root.visibility === Window.Windowed ? 1 : 0
 
         anchors.fill: parent
-        color: Theme.background
+        color: root.color
         border.width: line
         border.color: Theme.border
 
@@ -308,7 +310,7 @@ ApplicationWindow {
                     topMargin: root.fullscreen ? 0 : topBars.height
                     bottomMargin: root.fullscreen ? 0 : bottomBars.height
                 }
-                color: "black"
+                color: player.hdrActive ? "transparent" : "black"
 
                 MpvVideo {
                     id: player

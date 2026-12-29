@@ -74,6 +74,18 @@ pub const NOTICES: &[Notice] = &[
 		include_str!("../assets/themes/LICENSE-tokyo-night"),
 	),
 	notice(
+		"MpvQt",
+		"Copyright 2023 George Florea Bănuș. The drawing of HDR video is adapted from it. Under the \
+		 GNU Lesser General Public License, version 3, which adds to the GNU General Public License \
+		 shown above.",
+		include_str!("../assets/licenses/LICENSE-qtbridge"),
+	),
+	notice(
+		"Wayland protocols",
+		"Descriptions of how to show HDR video on the desktop.",
+		include_str!("../assets/licenses/LICENSE-wayland-protocols"),
+	),
+	notice(
 		"Qt Bridge for Rust",
 		"Copyright (C) 2025-2026 The Qt Company Ltd. Under the GNU Lesser General Public License, \
 		 version 3, which adds to the GNU General Public License shown above.",
@@ -106,6 +118,8 @@ mod tests {
 			"Nightfox",
 			"One Dark and One Light",
 			"Tokyo Night",
+			"MpvQt",
+			"Wayland protocols",
 			"Qt Bridge",
 		] {
 			assert!(credits.contains(name), "AboutText.qml doesn't name {name}");

@@ -14,6 +14,7 @@ AppPopup {
 
     required property var backend
     required property Actions actions
+    required property MpvVideo video
 
     readonly property var pages: [
         { title: "Appearance", component: appearance },
@@ -74,7 +75,7 @@ AppPopup {
 
     Component { id: appearance; AppearancePage {} }
     Component { id: general; GeneralPage {} }
-    Component { id: playback; PlaybackPage { actions: root.actions } }
+    Component { id: playback; PlaybackPage { actions: root.actions; video: root.video } }
     Component { id: playlist; PlaylistPage { actions: root.actions } }
     Component { id: audio; AudioPage {} }
     Component { id: subtitles; SubtitlesPage {} }

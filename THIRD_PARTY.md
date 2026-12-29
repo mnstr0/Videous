@@ -26,6 +26,22 @@ Copyright 2025 Muhammet Sadık Uğursoy. Adapted at commit `611fb95a`.
 `src/actions.rs` and `src/qml/Actions.qml` follow Haruna's idea of named actions,
 `src/shortcuts.rs` its named mouse inputs, and `cpp/mpvitem.cpp` its redraw after Stop. No code was copied for those.
 
+## MpvQt
+
+<https://invent.kde.org/libraries/mpvqt>, LGPL-2.1-only OR LGPL-3.0-only,
+Copyright 2023 George Florea Bănuș. `HdrRenderer` in `cpp/hdritem.cpp` is adapted from
+`src/mpvrenderer.cpp`. The LGPL-3.0 text is the same as in `assets/licenses/LICENSE-qtbridge`.
+
+## VLC
+
+<https://code.videolan.org/videolan/vlc>. `cpp/hdrsurface.cpp` follows VLC's idea of putting HDR
+video on its own surface below the window. No code was copied.
+
+## Wayland protocols
+
+<https://gitlab.freedesktop.org/wayland/wayland-protocols>, MIT license, in
+`assets/licenses/LICENSE-wayland-protocols`. `cpp/protocols/` has two of them, unchanged.
+
 ## Audious
 
 <https://github.com/mnstr0/audious>, Apache-2.0, Copyright (c) 2026 mnstr0.

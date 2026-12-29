@@ -65,6 +65,14 @@ Rectangle {
             font.family: Theme.monoFontFamily
             font.pixelSize: 12
         }
+        // Green when the screen shows it in HDR.
+        Text {
+            visible: root.video.hdrKind !== ""
+            text: root.video.hdrKind + (root.video.hdrActive ? "" : " → SDR")
+            color: root.video.hdrActive ? Theme.success : Theme.mutedText
+            font.family: Theme.monoFontFamily
+            font.pixelSize: 12
+        }
         Text {
             visible: root.video.speed !== 1
             text: root.video.speed.toFixed(2) + "× speed"
