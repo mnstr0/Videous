@@ -1,6 +1,6 @@
 # Videous
 
-A local video player for Linux, written in Rust and QML, and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, and the retro look and `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
+A local video player for Linux, written in Rust and QML, and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, color themes, and the `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
 
 <p align="center">
 	<img src="assets/screenshots/videous.png" alt="The Videous window in the One Dark theme: a playlist on the left, a video in the middle, the Now Playing panel with details of the file on the right, and the seek bar and status bar along the bottom" width="100%">
@@ -39,8 +39,8 @@ A local video player for Linux, written in Rust and QML, and modeled on KDE's [H
 
 **Window**
 
-- **Retro interface:** square corners, pixel icons and fixed-width text, in one color on black (amber, green, cyan, blue, indigo, violet, pink, red or white) or in a theme's colors. Off by default; switch it on in Settings → Appearance
-- Built-in Catppuccin, Dracula, Nightfox, Tokyo Night, One Dark and One Light themes
+- **Color themes:** One Dark by default, with One Light, Catppuccin, Dracula, Nightfox and Tokyo Night built in
+- An optional retro look with square corners, pixel icons and fixed-width text, in one color on black or in a theme's colors. Switch it on in Settings → Appearance
 - A Now Playing panel with the details of the file
 - Full screen shows only the video; the bars and the playlist slide in at the edges
 - Every shortcut can be changed, and each mouse button and scroll direction can run any action
