@@ -98,7 +98,7 @@ pub struct Theme {
 
 impl Default for Theme {
 	fn default() -> Self {
-		Self::new(true, "amber", "")
+		Self::new(false, "", DEFAULT_THEME)
 	}
 }
 

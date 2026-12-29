@@ -101,7 +101,7 @@ impl Settings {
 	/// The values a new user starts with.
 	fn usual() -> Self {
 		Self {
-			retro: true,
+			retro: false,
 			ink: "amber".to_owned(),
 			theme: "One Dark".to_owned(),
 			show_toolbar: true,
@@ -323,6 +323,13 @@ mod tests {
 			..Settings::usual()
 		};
 		assert_eq!(loaded, expected);
+	}
+
+	#[test]
+	fn new_users_start_with_one_dark() {
+		let settings = Settings::usual();
+		assert!(!settings.retro);
+		assert_eq!(settings.theme, "One Dark");
 	}
 
 	#[test]
