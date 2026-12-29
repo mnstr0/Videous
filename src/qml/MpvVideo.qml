@@ -84,7 +84,7 @@ MpvItem {
     onScreenshotDone: path => message(path !== "" ? "Saved " + path : "The screenshot could not be saved")
 
     // Sent to mpv now and whenever the setting changes.
-    MpvOption { video: root; name: "hwdec"; value: Settings.hardwareDecoding }
+    MpvOption { video: root; name: "hwdec"; value: Settings.hwdec(Settings.hardwareDecoding) }
     MpvOption { video: root; name: "volume"; value: Settings.volume }
     MpvOption { video: root; name: "mute"; value: Settings.muted }
     MpvOption { video: root; name: "loop-file"; value: Settings.repeat === "one" ? "inf" : "no" }
@@ -124,6 +124,14 @@ MpvItem {
             pausedByHiding = false
             setProperty("pause", false)
         }
+    }
+
+    // When the decoder changes during a video, mpv doesn't always say so.
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.hasFile && root.videoCodec !== ""
+        onTriggered: root.askForDecoder()
     }
 
     // In case the app is stopped by force.

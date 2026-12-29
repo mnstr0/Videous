@@ -135,6 +135,7 @@ fn run() -> Result<i32, String> {
 		.collect::<Result<_, _>>()?;
 	let backend = Rc::new(RefCell::new(Backend { initial_files }));
 
+	native::choose_x11_opengl();
 	// The order matters. Starting Qt applies the user's regional number format
 	// and KDE's chosen graphics system (which may be Vulkan). mpv needs "C"
 	// numbers and OpenGL, so set both after Qt starts and before QML loads.

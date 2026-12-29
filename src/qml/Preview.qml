@@ -41,7 +41,7 @@ MpvItem {
     onReady: {
         const options = {
             "pause": true, "mute": true, "aid": "no", "sid": "no", "audio-file-auto": "no", "sub-auto": "no",
-            "audio-display": "no", "osd-level": 0, "hwdec": Settings.hardwareDecoding
+            "audio-display": "no", "osd-level": 0, "hwdec": Settings.hwdec(Settings.hardwareDecoding)
         }
         for (const name in options) {
             setProperty(name, options[name])

@@ -15,12 +15,16 @@ SettingsPage {
 
         SettingsRow {
             title: "Hardware decoding"
-            description: "Lets the graphics card do the work. The status bar shows what is in use."
+            description: "Lets the graphics card do the work. The status bar shows what is in use. "
+                         + "Try \"Compatible\" if the picture looks wrong."
 
             AppDropdown {
                 options: [
-                    { id: "nvdec", label: "NVIDIA (nvdec)" },
                     { id: "auto-safe", label: "Automatic" },
+                    { id: "auto-copy", label: "Compatible" },
+                    { id: "vaapi", label: "AMD, Intel (VA-API)" },
+                    { id: "nvdec", label: "NVIDIA (NVDEC)" },
+                    { id: "vdpau", label: "Older NVIDIA (VDPAU)" },
                     { id: "no", label: "Off (processor)" }
                 ]
                 value: Settings.hardwareDecoding

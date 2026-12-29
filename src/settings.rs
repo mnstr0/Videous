@@ -40,7 +40,7 @@ pub struct Settings {
 	screenshot_folder: String,
 	screenshot_format: String,
 	// Playback
-	/// mpv's `hwdec` option.
+	/// Which part of the graphics card decodes video. See `hwdec`.
 	hardware_decoding: String,
 	/// Seek steps in seconds.
 	small_step: i32,
@@ -109,7 +109,7 @@ impl Settings {
 			message_size: 24,
 			screenshot_folder: String::new(),
 			screenshot_format: "png".to_owned(),
-			hardware_decoding: "nvdec".to_owned(),
+			hardware_decoding: "auto-safe".to_owned(),
 			small_step: 5,
 			medium_step: 15,
 			big_step: 30,
@@ -156,6 +156,24 @@ impl Settings {
 		self.subtitle_size = self.subtitle_size.clamp(10, 150);
 		self.subtitle_border_size = self.subtitle_border_size.clamp(0.0, 10.0);
 		self
+	}
+}
+
+/// The value of mpv's `hwdec` option for a "Hardware decoding" choice. mpv tries
+/// the names in order and uses the processor if none of them works.
+///
+/// The plain names keep the picture on the graphics card. That depends on how
+/// the window is drawn, so the slower `-copy` ones, which always fit, follow.
+fn hwdec(choice: &str) -> &str {
+	match choice {
+		// "auto" alone would do, but it only knows the slower kind of VDPAU,
+		// which the oldest NVIDIA cards depend on.
+		"auto-safe" => "nvdec,vaapi,vdpau,auto",
+		"nvdec" => "nvdec,nvdec-copy",
+		"vaapi" => "vaapi,vaapi-copy",
+		"vdpau" => "vdpau,vdpau-copy",
+		// "auto-copy", "no", or something typed into the file by hand.
+		other => other,
 	}
 }
 
@@ -255,6 +273,12 @@ impl Settings {
 	#[qsignal]
 	fn changed(&mut self);
 
+	/// What to tell mpv for a `hardwareDecoding` choice.
+	#[qslot]
+	fn hwdec(&self, choice: String) -> String {
+		hwdec(&choice).to_owned()
+	}
+
 	/// Writes the file. Returns what went wrong, or nothing.
 	#[qslot]
 	fn save(&self) -> String {
@@ -292,6 +316,18 @@ mod tests {
 	#[test]
 	fn usual_values_are_in_range() {
 		assert_eq!(Settings::usual().in_range(), Settings::usual());
+	}
+
+	#[test]
+	fn automatic_decoding_includes_old_nvidia_cards() {
+		let settings = Settings::usual();
+		assert_eq!(hwdec(&settings.hardware_decoding), "nvdec,vaapi,vdpau,auto");
+	}
+
+	#[test]
+	fn other_decoders_reach_mpv_unchanged() {
+		assert_eq!(hwdec("no"), "no");
+		assert_eq!(hwdec("vulkan-copy"), "vulkan-copy");
 	}
 
 	#[test]

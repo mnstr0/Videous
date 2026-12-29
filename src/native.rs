@@ -3,6 +3,7 @@
 //! The only place where Rust talks to the C++ code in `cpp/`.
 
 use std::ffi::CStr;
+use std::path::Path;
 
 unsafe extern "C" {
 	fn videous_register_types();
@@ -15,6 +16,24 @@ pub fn register() {
 	// SAFETY: the function takes no arguments and only changes Qt's own
 	// global settings. `main` calls it once, on the main thread.
 	unsafe { videous_register_types() }
+}
+
+/// Only there while NVIDIA's own driver is loaded.
+const NVIDIA_DRIVER: &str = "/proc/driver/nvidia/version";
+
+/// On X11, makes Qt set up OpenGL in the way that suits the graphics card.
+/// Call this before `QApp::new()`. It changes nothing on Wayland.
+///
+/// Qt prefers GLX there, but AMD and Intel cards can only show a decoded
+/// picture without copying it (VA-API) through EGL. NVIDIA's driver keeps GLX,
+/// because its older cards need that for the same thing (VDPAU).
+pub fn choose_x11_opengl() {
+	const VARIABLE: &str = "QT_XCB_GL_INTEGRATION";
+	if std::env::var_os(VARIABLE).is_none() && !Path::new(NVIDIA_DRIVER).exists() {
+		// SAFETY: `main` calls this before Qt starts, so there are no other
+		// threads that could read the environment at the same time.
+		unsafe { std::env::set_var(VARIABLE, "xcb_egl") }
+	}
 }
 
 /// Makes numbers use a "." as the decimal point, which mpv requires.

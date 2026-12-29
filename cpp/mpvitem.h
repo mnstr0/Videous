@@ -26,6 +26,8 @@ public:
     Q_INVOKABLE void takeScreenshot();
     // Loads a subtitle file and shows it. Answers with subtitleAdded.
     Q_INVOKABLE void addSubtitle(const QString &path);
+    // Makes mpv report "hwdec-current" again.
+    Q_INVOKABLE void askForDecoder();
     // "English" for "en" or "eng".
     Q_INVOKABLE QString languageName(const QString &code) const;
 

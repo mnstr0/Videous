@@ -38,6 +38,7 @@ static const QStringList OBSERVED{
 // These mark mpv's answers to our commands.
 static constexpr int SCREENSHOT_ID = 1;
 static constexpr int SUBTITLE_ID = 2;
+static constexpr int DECODER_ID = 3;
 
 MpvItem::MpvItem(QQuickItem *parent)
     : MpvAbstractItem(parent)
@@ -65,6 +66,8 @@ MpvItem::MpvItem(QQuickItem *parent)
             Q_EMIT screenshotDone(worked ? data.toMap().value(u"filename"_s).toString() : QString());
         } else if (event.reply_userdata == SUBTITLE_ID) {
             Q_EMIT subtitleAdded(event.error >= 0);
+        } else if (event.reply_userdata == DECODER_ID && event.error >= 0) {
+            Q_EMIT mpvPropertyChanged(u"hwdec-current"_s, data);
         }
     });
 
@@ -111,6 +114,11 @@ void MpvItem::takeScreenshot()
 void MpvItem::addSubtitle(const QString &path)
 {
     commandAsync({u"sub-add"_s, path, u"select"_s}, SUBTITLE_ID);
+}
+
+void MpvItem::askForDecoder()
+{
+    getPropertyAsync(u"hwdec-current"_s, DECODER_ID);
 }
 
 QString MpvItem::languageName(const QString &code) const
