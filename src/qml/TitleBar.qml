@@ -178,13 +178,34 @@ Rectangle {
         }
     }
 
-    Text {
+    // The app's name. As in Audious, clicking it opens the About window.
+    Rectangle {
+        id: appName
+
         anchors.centerIn: parent
         visible: x > menuBar.x + menuBar.width && x + width < windowButtons.x
-        text: "Videous"
-        color: Theme.mutedText
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
+        width: nameText.implicitWidth + 20
+        height: nameText.implicitHeight + 4
+        radius: Theme.retro ? 0 : height / 2
+        color: nameArea.containsMouse ? Theme.hover : "transparent"
+
+        AppText {
+            id: nameText
+
+            anchors.centerIn: parent
+            text: "Videous"
+            color: nameArea.containsMouse ? Theme.text : Theme.mutedText
+        }
+        MouseArea {
+            id: nameArea
+
+            anchors.fill: parent
+            hoverEnabled: true
+            // Dragging the name should not move the window.
+            preventStealing: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.actions.trigger("about")
+        }
     }
 
     Row {
