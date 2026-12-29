@@ -1,0 +1,191 @@
+# Videous
+
+A local video player for Linux, written in Rust and QML, and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, and the retro look and `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
+
+<p align="center">
+	<img src="assets/screenshots/videous.png" alt="The Videous window in its amber retro look: a playlist on the left, a video in the middle, the Now Playing panel with details of the file on the right, and the seek bar and status bar along the bottom" width="100%">
+</p>
+
+## Project status
+
+- **Fully vibecoded.** The code was written by an AI coding agent ([Claude Code](https://claude.ai/code)), steered by a human who describes what they want, tests the result and asks for changes. Some of it is adapted from other projects ([Acknowledgements](#acknowledgements)). Read and use it with that in mind.
+- **Active development.** Videous is a work in progress. Things may be rough or broken, and settings or file formats may change between versions. Bug reports and feedback are welcome.
+
+## Features
+
+**Playback**
+
+- Plays what [mpv](https://mpv.io) plays, including MKV, MP4, WebM, AVI, MOV and most music files
+- Hardware decoding on NVIDIA (NVDEC, or VDPAU for older cards), AMD and Intel (VA-API). The status bar shows what is in use
+- **HDR:** on a Wayland screen in HDR mode, HDR10 and HLG videos keep their full brightness and colors. Everywhere else they are converted to normal colors
+- **Exclusive output:** bypasses PipeWire and plays straight to the sound card, so a DAC gets the file's own samples. The status bar shows whether it does, and what changes them if not
+- Continues each file where you stopped
+- Small preview pictures above the seek bar
+- Changing the speed, stepping frame by frame, and screenshots as PNG, JPEG or WebP
+
+**Audio tracks and subtitles**
+
+- Switch tracks from the menus or the keyboard, and set the languages you prefer
+- Add a subtitle file from the menu or drop it on the window; more folders can be searched automatically
+- Shift subtitles in time, and choose their font, size, colors and border
+
+**Playlists**
+
+- Playlist tabs, saved as M3U8 and restored between sessions
+- Opening a file also lists the other videos and music in its folder (can be turned off)
+- Search, sort by several things at once, and group under headings. Your own order is kept and comes back when sorting is turned off
+- Repeat a file or the whole playlist, stop after each file, or shuffle
+- Show files in the file manager, rename them or move them to the trash
+
+**Window**
+
+- **Retro interface:** square corners, pixel icons and fixed-width text, in one color on black (amber, green, cyan, blue, indigo, violet, pink, red or white) or in a theme's colors. Switch it off in Settings → Appearance for a standard look
+- Built-in Catppuccin, Dracula, Nightfox, Tokyo Night, One Dark and One Light themes
+- A Now Playing panel with the details of the file
+- Full screen shows only the video; the bars and the playlist slide in at the edges
+- Every shortcut can be changed, and each mouse button and scroll direction can run any action
+
+## Getting started
+
+There are no ready-made downloads yet, so build Videous from source.
+
+### Prerequisites
+
+Videous has only been built on Arch Linux so far:
+
+```bash
+sudo pacman -S --needed base-devel rustup pkgconf qt6-base qt6-declarative qt6-svg mpvqt mpv ffmpeg alsa-lib wayland
+rustup default stable
+```
+
+You also need:
+
+- **A graphics driver with OpenGL**, plus your card's video decoding driver if you want hardware decoding.
+- **A file-dialog portal**: `xdg-desktop-portal-kde` (KDE) or `xdg-desktop-portal-gnome` (GNOME).
+
+Other distributions need the same libraries with their development files, including Qt's private headers. Rust must be 1.88 or newer.
+
+### Build and run
+
+```bash
+git clone https://github.com/mnstr0/videous.git
+cd videous
+cargo build --release                    # builds target/release/videous
+cargo run --release                      # open the player
+cargo run --release -- film.mkv ~/Videos # open files and folders
+```
+
+### Troubleshooting
+
+- **The picture looks wrong:** set Settings → Playback → Hardware decoding to **Compatible**, or to **Off** to use the processor.
+- **HDR videos aren't shown in HDR:** turn on HDR for the screen in your desktop's settings. It needs Wayland; the status bar shows "→ SDR" while a video is being converted.
+- **Other apps are silent:** with exclusive output, only Videous can use the sound card while a file is open.
+
+## Keyboard shortcuts
+
+The keys follow Audious, with the left hand resting on `W A S D`. Every arrow key has a WASD twin, and `Shift` turns a move into a player control.
+
+| | `W` / `S` (`↑` / `↓`) | `A` / `D` (`←` / `→`) |
+|---|---|---|
+| **On its own** | Forward / back 30 s | Back / forward 5 s |
+| **`Shift`** | Volume up / down | Previous / next file (`A` / `D` only) |
+| **`Ctrl`** | | Back / forward 15 s (arrow keys only) |
+
+| Key | Action |
+|---|---|
+| `Space` / `Shift + Space` | Play or pause / stop |
+| `F` or `F11` / `Esc` | Full screen / leave it |
+| `V` | Mute |
+| `[` / `]` / `Backspace` | Slower / faster / normal speed |
+| `,` / `.` | Previous / next frame |
+| `#` / `@` | Next / previous audio track |
+| `J` / `Shift + J` | Next / previous subtitle track |
+| `Ctrl + S` | Show or hide subtitles |
+| `Z` / `Shift + Z` | Subtitles 0.1 s earlier / later |
+| `R` / `Shift + R` | Change repeat / shuffle |
+| `Shift + P` | Take a screenshot |
+| `Ctrl + P` / `Ctrl + Shift + B` | Playlist / Now Playing panel |
+| `Ctrl + Shift + X` | Exclusive output |
+| `Ctrl + O` / `Ctrl + Shift + O` | Open a file / add a subtitle file |
+| `Ctrl + Shift + S` | Settings |
+
+While the playlist has the keyboard, `W` / `S` move through it, `F` or `Enter` plays, `X` or `Delete` removes, `Q` / `E` change tabs, `Ctrl + F` searches and `Alt + Shift + W` / `S` move the selected files.
+
+Over the video, a click plays or pauses, a double-click switches full screen, a right click opens a menu and scrolling changes the volume. The settings list every shortcut and mouse action, and let you change them and the length of each jump.
+
+## Configuration and data
+
+Everything is kept in `~/.config/videous/`:
+
+| File | Contents |
+|---|---|
+| `settings.json` | Settings, window size, volume |
+| `shortcuts.json` | The keys and mouse actions you changed |
+| `history.json` | Recent files and where you stopped (clear it in Settings → General) |
+| `playlists/`, `playlists.json` | Your playlists as M3U8 files, and the order and sorting of the tabs |
+
+A damaged settings file is kept as `settings.json.bad`, so it can be recovered.
+
+## Development
+
+| Folder | Purpose |
+|---|---|
+| `src/` | Settings, playlists, themes, shortcuts and sound cards, in Rust. `qtbridge` connects them to the window |
+| `src/qml/` | The window, in QML |
+| `cpp/` | What needs C++: the mpv video item (with MpvQt), HDR on Wayland, file dialogs and reserving the sound card |
+| `assets/` | Icons, themes and license texts |
+
+Each action, such as "Mute", has its name and default keys in `src/actions.rs`, and what it does in `src/qml/Actions.qml`. Before sending a change:
+
+```bash
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+After changing dependencies, run `scripts/update-crate-licenses.py`.
+
+## Acknowledgements
+
+Videous is built on two projects:
+
+- **[Haruna](https://invent.kde.org/multimedia/haruna)** by George Florea Bănuș, KDE's video player. How Videous works comes from it: named actions, playlist tabs, sorting and grouping, loading a whole folder and the seek bar previews. Several files are adapted from its code.
+- **[Audious](https://github.com/mnstr0/audious)**, the music player. How Videous looks comes from it, along with the keys, icons, theme files, and the code for themes, settings and exclusive output.
+
+It runs on:
+
+- **[mpv](https://mpv.io)**, which plays everything you see and hear, and **[FFmpeg](https://ffmpeg.org)**, which reads the files.
+- **[MpvQt](https://invent.kde.org/libraries/mpvqt)** by KDE, which shows mpv in a Qt window. The drawing of HDR video is adapted from its code.
+- **[Qt](https://www.qt.io)** and Qt Bridge for Rust, by The Qt Company.
+
+It also includes work from:
+
+- **Color themes**, converted by Audious from their Zed versions: [Catppuccin](https://github.com/catppuccin/zed), [Dracula](https://github.com/dracula/zed), [Nightfox](https://github.com/cange/nightfox.zed), [Tokyo Night](https://github.com/ssaunderss/zed-tokyo-night) and Zed's own [One Dark and One Light](https://github.com/zed-industries/zed/tree/main/assets/themes/one).
+- **[Lucide](https://lucide.dev)**: most of the icons.
+- **[Wayland protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)**: two protocol descriptions, used for HDR.
+
+And takes inspiration from (only the ideas are borrowed; no code was copied):
+
+- **[VLC](https://code.videolan.org/videolan/vlc)**: putting HDR video on its own surface below the window.
+- **[Audacious](https://github.com/audacious-media-player/audacious)** and **[Zed](https://github.com/zed-industries/zed)**, through Audious: the menu bar, playlist tabs and side panels.
+
+Thank you to everyone who builds and maintains them, and to the authors of the Rust crates Videous is built from.
+
+## License
+
+Licensed under the GNU General Public License, version 3 or later ([`LICENSE`](LICENSE)).
+
+Work from other projects stays under its own license:
+
+| What | License | Where to find it |
+|---|---|---|
+| Code adapted from Haruna | GPL-3.0-or-later | [`THIRD_PARTY.md`](THIRD_PARTY.md), file by file |
+| Code, icons and themes from Audious | Apache-2.0 | [`LICENSE-audious`](assets/licenses/LICENSE-audious), [`NOTICE-audious`](assets/licenses/NOTICE-audious) |
+| Code adapted from MpvQt | LGPL-2.1 or LGPL-3.0 | [`THIRD_PARTY.md`](THIRD_PARTY.md) |
+| Qt Bridge for Rust | LGPL-3.0 | [`LICENSE-qtbridge`](assets/licenses/LICENSE-qtbridge) |
+| Lucide icons | ISC and MIT | [`LICENSE-LUCIDE`](assets/icons/LICENSE-LUCIDE) |
+| Color themes | MIT | [`assets/themes/`](assets/themes/) |
+| Wayland protocols | MIT | [`LICENSE-wayland-protocols`](assets/licenses/LICENSE-wayland-protocols) |
+| Every Rust crate Videous is built from | Mostly MIT or Apache-2.0 | [`LICENSE-rust-crates`](assets/licenses/LICENSE-rust-crates) |
+
+The app shows the same credits and license texts under **About → About Videous…**.
