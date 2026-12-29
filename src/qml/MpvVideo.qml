@@ -18,7 +18,9 @@ HdrItem {
     property real duration: 0
     property bool paused: false
     property bool atEnd: false
-    property real volume: 100
+    // mpv's own volume. The volume bar can also stand for the sound card's.
+    property real mpvVolume: 100
+    readonly property real volume: exclusive.ownsVolume ? exclusive.level : mpvVolume
     property bool muted: false
     property string decoder: ""
     property int videoWidth: 0
@@ -28,6 +30,9 @@ HdrItem {
     property string audioCodec: ""
     property int sampleRate: 0
     property string channels: ""
+    property int channelCount: 0
+    property string sampleFormat: ""
+    readonly property alias exclusive: exclusive
 
     // The curve that turns the file's numbers into light, such as "pq".
     property string gamma: ""
@@ -75,7 +80,7 @@ HdrItem {
         case "duration": duration = value ?? 0; break
         case "pause": paused = value ?? false; break
         case "eof-reached": atEnd = value ?? false; break
-        case "volume": volume = value ?? 100; break
+        case "volume": mpvVolume = value ?? 100; break
         case "mute": muted = value ?? false; break
         case "hwdec-current": decoder = value ?? ""; break
         case "width": videoWidth = value ?? 0; break
@@ -90,6 +95,10 @@ HdrItem {
         case "current-tracks/audio/codec": audioCodec = value ?? ""; break
         case "audio-params/samplerate": sampleRate = value ?? 0; break
         case "audio-params/hr-channels": channels = value ?? ""; break
+        case "audio-params/channel-count": channelCount = value ?? 0; break
+        case "audio-params/format": sampleFormat = value ?? ""; break
+        case "audio-out-params": exclusive.formatChanges++; break
+        case "current-ao": exclusive.output = value ?? ""; break
         }
     }
     onPlaybackFailed: failed = true
@@ -98,9 +107,15 @@ HdrItem {
 
     hdrWanted: Settings.hdr
 
+    ExclusiveSound {
+        id: exclusive
+
+        video: root
+    }
+
     // Sent to mpv now and whenever the setting changes.
     MpvOption { video: root; name: "hwdec"; value: Settings.hwdec(Settings.hardwareDecoding) }
-    MpvOption { video: root; name: "volume"; value: Settings.volume }
+    MpvOption { video: root; name: "volume"; value: exclusive.ownsVolume ? exclusive.softwareLevel : Settings.volume }
     MpvOption { video: root; name: "mute"; value: Settings.muted }
     MpvOption { video: root; name: "loop-file"; value: Settings.repeat === "one" ? "inf" : "no" }
     MpvOption { video: root; name: "alang"; value: Settings.audioLanguage }
@@ -169,6 +184,7 @@ HdrItem {
         // Tracks and timing chosen for the last file say nothing about this one.
         lastSubtitleTrack = 0
         const options = "aid=auto,sub-delay=0,pause=no,start=" + start + ",sid=" + (Settings.showSubtitles ? "auto" : "no")
+        exclusive.prepare()
         command(["loadfile", newPath, "replace", "-1", options])
         History.opened(newPath)
         if (start > 0) {
@@ -221,13 +237,27 @@ HdrItem {
 
     // mpv follows the setting, so the volume is also remembered.
     function changeVolume(value: real) : void {
-        Settings.volume = Math.round(Math.max(0, Math.min(100, value)))
-        message("Volume " + Settings.volume + "%")
+        const percent = Math.round(Math.max(0, Math.min(100, value)))
+        if (exclusive.ownsVolume) {
+            exclusive.setLevel(percent)
+        } else {
+            Settings.volume = percent
+        }
+        message("Volume " + percent + "%")
     }
 
     function toggleMute() : void {
         Settings.muted = !Settings.muted
-        message(Settings.muted ? "Muted" : "Volume " + Settings.volume + "%")
+        message(Settings.muted ? "Muted" : "Volume " + Math.round(volume) + "%")
+    }
+
+    function toggleExclusive() : void {
+        Settings.exclusive = !Settings.exclusive
+        if (!Settings.exclusive) {
+            message("Exclusive output off")
+        } else if (!exclusive.refused) {
+            message("Exclusive output on: " + SoundCards.name(exclusive.choice))
+        }
     }
 
     // "2. English · Commentary · AC-3"

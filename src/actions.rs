@@ -53,6 +53,7 @@ pub const ACTIONS: &[Action] = &[
 	action("mute", "Mute", &["V"]),
 	action("audioNext", "Next Audio Track", &["#"]),
 	action("audioPrevious", "Previous Audio Track", &["@"]),
+	action("exclusive", "Exclusive Output", &["Ctrl+Shift+X"]),
 	action("subtitleToggle", "Show Subtitles", &["Ctrl+S"]),
 	action("subtitleNext", "Next Subtitle Track", &["J"]),
 	action("subtitlePrevious", "Previous Subtitle Track", &["Shift+J"]),

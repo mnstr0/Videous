@@ -71,6 +71,10 @@ pub struct Settings {
 	volume: f64,
 	muted: bool,
 	volume_step: i32,
+	/// Play straight to `sound_card` through ALSA, without PipeWire.
+	exclusive: bool,
+	/// Such as `USB` (see `Card::selector`). Empty means the likely one.
+	sound_card: String,
 	/// Preferred languages such as `en,ja`. Empty means the file decides.
 	audio_language: String,
 	// Subtitles
@@ -131,6 +135,8 @@ impl Settings {
 			volume: 100.0,
 			muted: false,
 			volume_step: 5,
+			exclusive: false,
+			sound_card: String::new(),
 			audio_language: String::new(),
 			show_subtitles: true,
 			subtitle_language: String::new(),
@@ -248,6 +254,8 @@ impl Settings {
 	qproperty!("volume", Member = volume, Notify = changed);
 	qproperty!("muted", Member = muted, Notify = changed);
 	qproperty!("volumeStep", Member = volume_step, Notify = changed);
+	qproperty!("exclusive", Member = exclusive, Notify = changed);
+	qproperty!("soundCard", Member = sound_card, Notify = changed);
 	qproperty!("audioLanguage", Member = audio_language, Notify = changed);
 	qproperty!("showSubtitles", Member = show_subtitles, Notify = changed);
 	qproperty!(

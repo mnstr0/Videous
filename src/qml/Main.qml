@@ -165,6 +165,7 @@ ApplicationWindow {
 
         function onAboutToQuit() : void {
             player.rememberPosition()
+            player.exclusive.close()
             root.saveSettings()
             root.savePlaylists()
         }

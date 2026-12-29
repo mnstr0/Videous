@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "cardreservation.h"
 #include "desktop.h"
 #include "hdritem.h"
 #include "mpvitem.h"
@@ -17,6 +18,7 @@ extern "C" void videous_register_types()
     if (ColorManager::instance()) {
         QQuickWindow::setDefaultAlphaBuffer(true);
     }
+    qmlRegisterType<CardReservation>("videous.native", 1, 0, "CardReservation");
     qmlRegisterType<Desktop>("videous.native", 1, 0, "Desktop");
     qmlRegisterType<HdrItem>("videous.native", 1, 0, "HdrItem");
     qmlRegisterType<MpvItem>("videous.native", 1, 0, "MpvItem");

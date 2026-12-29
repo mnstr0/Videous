@@ -28,6 +28,10 @@ static const QStringList OBSERVED{
     u"current-tracks/audio/codec"_s,
     u"audio-params/samplerate"_s,
     u"audio-params/hr-channels"_s,
+    u"audio-params/channel-count"_s,
+    u"audio-params/format"_s,
+    u"audio-out-params"_s,
+    u"current-ao"_s,
     u"track-list"_s,
     u"sub-delay"_s,
     u"video-params/aspect"_s,
@@ -87,6 +91,8 @@ MpvItem::MpvItem(QQuickItem *parent)
     // Stay on the last frame at the end instead of closing the file.
     setProperty(u"keep-open"_s, u"always"_s);
     setProperty(u"audio-client-name"_s, u"videous"_s);
+    // Without this, a file with only sound ends when its sound card is in use.
+    setProperty(u"audio-fallback-to-null"_s, true);
 }
 
 bool MpvItem::isWindowHidden() const

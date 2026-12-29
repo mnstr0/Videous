@@ -134,6 +134,8 @@ Rectangle {
             ActionItem { actions: root.actions; actionName: "volumeUp" }
             ActionItem { actions: root.actions; actionName: "volumeDown" }
             ActionItem { actions: root.actions; actionName: "mute" }
+            AppMenuSeparator {}
+            ActionItem { actions: root.actions; actionName: "exclusive"; ticked: Settings.exclusive }
         }
         TrackMenu {
             id: subtitleMenu

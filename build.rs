@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// C++ classes. Each has a `.h` and a `.cpp` file in `cpp/`.
-const CLASSES: [&str; 5] = [
+const CLASSES: [&str; 6] = [
+	"cardreservation",
 	"colormanager",
 	"desktop",
 	"hdritem",

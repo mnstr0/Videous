@@ -153,6 +153,7 @@ Item {
         case "mute": video.toggleMute(); break
         case "audioNext": video.changeAudioTrack(true); break
         case "audioPrevious": video.changeAudioTrack(false); break
+        case "exclusive": video.toggleExclusive(); break
         case "subtitleToggle": video.toggleSubtitles(); break
         case "subtitleNext": video.changeSubtitleTrack(true); break
         case "subtitlePrevious": video.changeSubtitleTrack(false); break

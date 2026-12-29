@@ -126,7 +126,7 @@ Column {
     }
     Project {
         name: "Audious by mnstr0 (music player)"
-        about: "How Videous looks comes from Audious: the retro look and its inks, the title bar with menus in it, the panels, the keys around W, A, S and D, and this window. The code for themes and for saving settings is adapted from it, and the icons and theme files are copied. Copyright (c) 2026 mnstr0, Apache-2.0."
+        about: "How Videous looks comes from Audious: the retro look and its inks, the title bar with menus in it, the panels, the keys around W, A, S and D, and this window. The code for themes, for saving settings and for exclusive output is adapted from it, and the icons and theme files are copied. Copyright (c) 2026 mnstr0, Apache-2.0."
         url: "https://github.com/mnstr0/audious"
     }
 

@@ -27,6 +27,7 @@ Rectangle {
         ["Decoder", video.videoCodec === "" ? "" : video.decoder === "no" ? "software" : video.decoder],
         ["Audio", backend.formatDetails("", 0, 0, 0, video.audioCodec)],
         ["Sound", video.sampleRate > 0 ? video.channels + " · " + video.sampleRate / 1000 + " kHz" : ""],
+        ["Output", video.exclusive.active ? SoundCards.name(video.exclusive.held) + " · " + (video.exclusive.quality[1] ?? "") : ""],
         ["Subtitles", video.subtitleTrack > 0 ? video.trackName(video.subtitleTracks, video.subtitleTrack) : ""]
     ]
 

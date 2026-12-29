@@ -73,6 +73,20 @@ Rectangle {
             font.family: Theme.monoFontFamily
             font.pixelSize: 12
         }
+        // Only with exclusive output. Green when the card gets the file's own
+        // samples, amber when something changes them.
+        Text {
+            readonly property var quality: root.video.exclusive.quality
+
+            Layout.fillWidth: true
+            Layout.maximumWidth: Math.ceil(implicitWidth) + 1
+            elide: Text.ElideRight
+            visible: quality.length > 0
+            text: "● " + (quality[1] ?? "")
+            color: quality[0] === "perfect" ? Theme.success : quality[0] === "changed" ? Theme.warning : Theme.mutedText
+            font.family: Theme.monoFontFamily
+            font.pixelSize: 12
+        }
         Text {
             visible: root.video.speed !== 1
             text: root.video.speed.toFixed(2) + "× speed"

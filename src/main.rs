@@ -2,6 +2,7 @@
 
 mod about;
 mod actions;
+mod card_volume;
 mod format;
 mod history;
 mod library;
@@ -13,6 +14,7 @@ mod playlists;
 mod settings;
 mod shortcuts;
 mod sorting;
+mod sound_card;
 mod store;
 mod theme;
 
@@ -28,6 +30,7 @@ use history::History;
 use playlists::Playlists;
 use settings::Settings;
 use shortcuts::Shortcuts;
+use sound_card::SoundCards;
 use theme::Theme;
 
 /// The QML files and icons, packed by `build.rs`.
@@ -152,6 +155,7 @@ fn run() -> Result<i32, String> {
 		.register::<Playlists>()
 		.register::<Settings>()
 		.register::<Shortcuts>()
+		.register::<SoundCards>()
 		.register::<Theme>()
 		.set_initial_object("backend", backend)
 		.load_qml_from_file("qrc:/qml/Main.qml")
