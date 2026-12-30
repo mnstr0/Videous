@@ -174,7 +174,7 @@ It also includes work from:
 
 And takes inspiration from (only the ideas are borrowed; no code was copied):
 
-- **[VLC](https://code.videolan.org/videolan/vlc)**: putting HDR video on its own surface below the window.
+- **[VLC](https://code.videolan.org/videolan/vlc)** by VideoLAN: putting HDR video on its own surface below the window.
 - **[Audacious](https://github.com/audacious-media-player/audacious)** and **[Zed](https://github.com/zed-industries/zed)**, through Audious: the menu bar, playlist tabs and side panels.
 
 Thank you to everyone who builds and maintains them, and to the authors of the Rust crates Videous is built from.

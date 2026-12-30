@@ -34,8 +34,10 @@ Copyright 2023 George Florea Bănuș. `HdrRenderer` in `cpp/hdritem.cpp` is adap
 
 ## VLC
 
-<https://code.videolan.org/videolan/vlc>. `cpp/hdrsurface.cpp` follows VLC's idea of putting HDR
-video on its own surface below the window. No code was copied.
+<https://code.videolan.org/videolan/vlc>, GPL-2.0-or-later, Copyright VLC authors and VideoLAN.
+`cpp/hdrsurface.cpp` follows VLC's idea of putting HDR video on its own surface below the window,
+as in its `modules/gui/qt/maininterface/compositor_wayland_module.c` at commit `129f3ee`. No code
+was copied.
 
 ## Wayland protocols
 

@@ -128,6 +128,16 @@ mod tests {
 		}
 	}
 
+	/// Only ideas come from these, so they need no license text.
+	#[test]
+	fn every_inspiration_is_credited() {
+		let credits = include_str!("qml/AboutText.qml");
+		for name in ["VLC by VideoLAN", "Audacious", "Zed (code editor)"] {
+			assert!(credits.contains(name), "AboutText.qml doesn't name {name}");
+		}
+		assert!(include_str!("../THIRD_PARTY.md").contains("## VLC"));
+	}
+
 	/// If this fails, run `scripts/update-crate-licenses.py`.
 	#[test]
 	fn every_rust_library_we_chose_has_a_license_text() {

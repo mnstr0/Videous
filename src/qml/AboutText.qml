@@ -130,7 +130,12 @@ Column {
         url: "https://github.com/mnstr0/audious"
     }
 
-    Heading { text: "Inspired by, through Audious" }
+    Heading { text: "Inspired by" }
+    Project {
+        name: "VLC by VideoLAN (media player)"
+        about: "Videous shows HDR video the way VLC does: on its own surface below the window. Only the idea is borrowed; no code was copied. Copyright VLC authors and VideoLAN, GPL-2.0-or-later."
+        url: "https://code.videolan.org/videolan/vlc"
+    }
     Project {
         name: "Audacious (music player)"
         about: "Audious took its menu bar, playlist tabs and settings window from Audacious, and Videous has them from there. Only the ideas are borrowed; no code was copied."
@@ -169,7 +174,7 @@ Column {
 
     Project {
         name: "Wayland protocols (HDR on the desktop)"
-        about: "Two protocol descriptions come with Videous. How the HDR video sits below the window follows VLC; only the idea is borrowed. MIT license."
+        about: "Two protocol descriptions come with Videous. MIT license."
         url: "https://gitlab.freedesktop.org/wayland/wayland-protocols"
     }
 
