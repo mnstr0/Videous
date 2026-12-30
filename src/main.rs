@@ -13,6 +13,7 @@ mod m3u;
 mod media;
 mod menu_bar;
 mod native;
+mod now_playing;
 mod player;
 mod playlist;
 mod playlist_panel;

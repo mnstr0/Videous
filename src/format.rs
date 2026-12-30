@@ -15,7 +15,6 @@ pub fn time(seconds: f64) -> String {
 }
 
 /// `1.4 GB`, where 1 GB is a thousand million bytes.
-#[allow(dead_code)] // The Now Playing panel still has to be ported from src/qml.
 pub fn size(bytes: u64) -> String {
 	let mut size = bytes as f64;
 	let mut unit = "B";
@@ -51,6 +50,19 @@ pub fn details(video: &str, width: i32, height: i32, fps: f64, audio: &str) -> S
 		parts.push(codec(audio));
 	}
 	parts.join(" · ")
+}
+
+/// `stereo · 44.1 kHz`, or nothing while there is no sound.
+pub fn sound(channels: &str, sample_rate: i32) -> String {
+	if sample_rate <= 0 {
+		return String::new();
+	}
+	let rate = format!("{} kHz", f64::from(sample_rate) / 1000.0);
+	if channels.is_empty() {
+		rate
+	} else {
+		format!("{channels} · {rate}")
+	}
 }
 
 /// Up to two decimals, without zeros at the end: `23.98`, `29.97`, `30`.

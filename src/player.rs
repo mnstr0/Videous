@@ -28,6 +28,8 @@ pub const OBSERVED: &[&str] = &[
 	"container-fps",
 	"current-tracks/video/codec",
 	"current-tracks/audio/codec",
+	"audio-params/samplerate",
+	"audio-params/hr-channels",
 	"track-list",
 	"sub-delay",
 	"speed",
@@ -196,6 +198,9 @@ pub struct Player {
 	pub frame_rate: f64,
 	pub video_codec: String,
 	pub audio_codec: String,
+	pub sample_rate: i32,
+	/// Such as `stereo` or `5.1`.
+	pub channels: String,
 	pub speed: f64,
 	subtitle_delay: f64,
 	/// The curve that turns the file's numbers into light, such as `pq`.
@@ -235,6 +240,8 @@ impl Player {
 			frame_rate: 0.0,
 			video_codec: String::new(),
 			audio_codec: String::new(),
+			sample_rate: 0,
+			channels: String::new(),
 			speed: 1.0,
 			subtitle_delay: 0.0,
 			gamma: String::new(),
@@ -292,6 +299,8 @@ impl Player {
 			"container-fps" => self.frame_rate = number(),
 			"current-tracks/video/codec" => self.video_codec = text(),
 			"current-tracks/audio/codec" => self.audio_codec = text(),
+			"audio-params/samplerate" => self.sample_rate = size(),
+			"audio-params/hr-channels" => self.channels = text(),
 			"track-list" => {
 				let tracks = value.as_array().map(Vec::as_slice).unwrap_or_default();
 				self.tracks = tracks.iter().map(Track::read).collect();

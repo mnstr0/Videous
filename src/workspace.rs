@@ -20,6 +20,7 @@ use gpui::{
 };
 
 use crate::menu_bar::{MISSING, MenuBar, action_item, fill};
+use crate::now_playing::NowPlaying;
 use crate::playlist_panel::PlaylistPanel;
 use crate::state::AppState;
 use crate::ui::button::Button;
@@ -44,6 +45,8 @@ const SIDE_EDGE: f32 = 10.0;
 const NARROWEST_PLAYLIST: f32 = 180.0;
 /// The largest part of the window that the playlist takes.
 const WIDEST_PLAYLIST: f32 = 0.45;
+/// The Now Playing panel is this wide, but takes no larger part of the window than the playlist.
+const NOW_PLAYING_WIDTH: f32 = 260.0;
 
 /// Actions that undo themselves when they run twice.
 const SWITCHES: &[&str] = &[
@@ -51,6 +54,8 @@ const SWITCHES: &[&str] = &[
 	"mute",
 	"shuffle",
 	"subtitleToggle",
+	"playlist",
+	"nowPlaying",
 	"toggleFullscreen",
 ];
 /// Actions that make sense many times in a row while the key is held.
@@ -91,6 +96,7 @@ pub struct Workspace {
 	top_shown: bool,
 	bottom_shown: bool,
 	playlist: Entity<PlaylistPanel>,
+	now_playing: Entity<NowPlaying>,
 	/// Whether the playlist slides over the full screen video because the mouse is there.
 	playlist_near: bool,
 	/// Whether it was opened there with its key.
@@ -120,6 +126,7 @@ impl Workspace {
 		let menu_bar = cx.new(|_| MenuBar::new(state.clone(), this.clone(), focus.clone()));
 		let playlist =
 			cx.new(|cx| PlaylistPanel::new(state.clone(), this, focus.clone(), window, cx));
+		let now_playing = cx.new(|_| NowPlaying::new(state.clone()));
 		let overlay = cx.new(Overlay::new);
 		overlay::register(window, &overlay, cx);
 		let subscriptions = vec![
@@ -160,6 +167,7 @@ impl Workspace {
 			top_shown: false,
 			bottom_shown: false,
 			playlist,
+			now_playing,
 			playlist_near: false,
 			playlist_pinned: false,
 			dragged_files: None,
@@ -240,6 +248,12 @@ impl Workspace {
 			}),
 			"savePlaylist" => self.ask_where_to_save(cx),
 			"playlist" => self.toggle_playlist(window, cx),
+			"nowPlaying" => self.state.update(cx, |state, cx| {
+				state.change_settings(
+					|settings| settings.show_now_playing = !settings.show_now_playing,
+					cx,
+				);
+			}),
 			"addSubtitle" => {
 				if self.state.read(cx).player.has_file() {
 					self.ask_for_files("Add", false, cx, |state, paths, _| {
@@ -406,6 +420,24 @@ impl Workspace {
 			})
 			.child(self.playlist.clone())
 			.child(edge)
+	}
+
+	/// The panel at the side where the playlist isn't.
+	fn render_now_playing(&self, content: Pixels, cx: &App) -> Div {
+		let on_right = self.state.read(cx).settings.playlist_side == "left";
+		div()
+			.flex_none()
+			.w(px(NOW_PLAYING_WIDTH).min(content * WIDEST_PLAYLIST))
+			.h_full()
+			.border_color(cx.theme().border)
+			.map(|panel| {
+				if on_right {
+					panel.border_l_1()
+				} else {
+					panel.border_r_1()
+				}
+			})
+			.child(self.now_playing.clone())
 	}
 
 	// Keyboard and mouse
@@ -891,8 +923,32 @@ impl Workspace {
 			.child(div().flex_none().w(px(56.0)).child(format::time(duration)))
 	}
 
-	/// Details of the open file and how it is decoded.
-	fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+	/// Shows or hides the panel at one side of the window.
+	fn panel_button(&self, left: bool, window: &Window, cx: &mut Context<Self>) -> Button {
+		let settings = &self.state.read(cx).settings;
+		let (name, shown) = if (settings.playlist_side == "left") == left {
+			("playlist", self.playlist_is_shown(window, cx))
+		} else {
+			("nowPlaying", settings.show_now_playing)
+		};
+		let icon = match (left, shown) {
+			(true, true) => IconName::PanelLeftClose,
+			(true, false) => IconName::PanelLeftOpen,
+			(false, true) => IconName::PanelRightClose,
+			(false, false) => IconName::PanelRightOpen,
+		};
+		self.button(name, icon, cx)
+	}
+
+	/// Details of the open file and how it is decoded, the size of the playlist, and a button
+	/// for the panel at each side.
+	fn render_status_bar(
+		&self,
+		window: &Window,
+		cx: &mut Context<Self>,
+	) -> impl IntoElement + use<> {
+		let left = self.panel_button(true, window, cx);
+		let right = self.panel_button(false, window, cx);
 		let theme = cx.theme().clone();
 		let state = self.state.read(cx);
 		let player = &state.player;
@@ -927,7 +983,7 @@ impl Workspace {
 			.flex_none()
 			.h(px(STATUS_BAR_HEIGHT))
 			.w_full()
-			.px_3()
+			.px_1p5()
 			.gap_3()
 			.bg(theme.status_bar)
 			.border_t_1()
@@ -935,6 +991,7 @@ impl Workspace {
 			.text_xs()
 			.font_family(theme.mono_font_family.clone())
 			.text_color(theme.muted_foreground)
+			.child(left)
 			.child(div().min_w_0().truncate().child(details))
 			.children(
 				[decoder, hdr, speed]
@@ -944,6 +1001,7 @@ impl Workspace {
 			)
 			.child(div().flex_1())
 			.child(div().flex_none().child(summary))
+			.child(right)
 	}
 
 	/// The part of the window that the video shows through.
@@ -1153,7 +1211,7 @@ impl Render for Workspace {
 				.flex_none()
 				.w_full()
 				.child(self.render_seek_bar(cx))
-				.child(self.render_status_bar(cx))
+				.child(self.render_status_bar(window, cx))
 		});
 		// In full screen the bars lie over the video, so messages move below them.
 		let covered = if fullscreen && top {
@@ -1163,9 +1221,14 @@ impl Render for Workspace {
 		};
 		let video = self.render_video(covered, cx);
 		let frame = if fullscreen { 0.0 } else { 2.0 * SHADOW };
-		let width = self.playlist_width(window.viewport_size().width - px(frame), cx);
+		let window_width = window.viewport_size().width - px(frame);
+		let width = self.playlist_width(window_width, cx);
 		let playlist = show_playlist.then(|| self.render_playlist(width, cx));
-		let on_left = self.state.read(cx).settings.playlist_side == "left";
+		let settings = &self.state.read(cx).settings;
+		let on_left = settings.playlist_side == "left";
+		// Full screen gives the video everything.
+		let now_playing = (settings.show_now_playing && !fullscreen)
+			.then(|| self.render_now_playing(window_width, cx));
 
 		let content = v_flex()
 			.id("workspace")
@@ -1221,7 +1284,8 @@ impl Render for Workspace {
 						.min_h_0()
 						.w_full()
 						.children(playlist)
-						.child(div().flex_1().min_w_0().h_full().child(video)),
+						.child(div().flex_1().min_w_0().h_full().child(video))
+						.children(now_playing),
 				)
 				.children(bottom_bars)
 		};
