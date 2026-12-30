@@ -14,8 +14,8 @@ copyright = "Videous contributors"
 extended-description = "A local video player with hardware decoding, HDR on Wayland, bit-perfect sound, playlist tabs and color themes."
 section = "video"
 # "$auto" stands for the libraries the program links against. The rest is only looked up while
-# it runs: fc-match for the fonts, and what draws the window.
-depends = "$auto, fontconfig, libvulkan1, mesa-vulkan-drivers | vulkan-icd"
+# it runs: what draws the window.
+depends = "$auto, libvulkan1, mesa-vulkan-drivers | vulkan-icd"
 recommends = "xdg-desktop-portal"
 assets = [
 	["target/release/videous", "usr/bin/", "755"],
@@ -46,6 +46,8 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "i
 # Reads the lengths and tags of files with the FFmpeg libraries that mpv uses too. It is made to fit
 # the installed FFmpeg while building, and has to be raised for each new major version of FFmpeg.
 ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avformat"] }
+# Asks the system for its usual fonts. GPUI uses the same version.
+fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6" }
 # The sound cards' own volume controls, for exclusive output.
 alsa = "0.11"
 # Asks PipeWire for a sound card over the desktop's message bus. GPUI uses the same version.

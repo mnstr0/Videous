@@ -9,13 +9,14 @@
 //! color on black or in a theme's colors.
 
 use std::collections::HashMap;
+use std::ffi::CStr;
 use std::sync::OnceLock;
 
 use gpui::{App, Hsla, Rgba, rgb};
 use serde::Deserialize;
 
-use crate::store;
 use crate::ui::{Style, Theme, mix};
+use crate::{fontconfig, store};
 
 const BLACK: u32 = 0x0f100b;
 const WHITE: u32 = 0xffffff;
@@ -189,27 +190,19 @@ fn parse(text: &str) -> Option<Hsla> {
 /// Read once.
 fn desktop_fonts() -> &'static (String, String) {
 	static FONTS: OnceLock<(String, String)> = OnceLock::new();
+	// GPUI only knows fonts by their own names, not `sans-serif`.
+	let usual = |kind: &CStr| {
+		fontconfig::usual_font(kind).unwrap_or_else(|| kind.to_string_lossy().into_owned())
+	};
 	FONTS.get_or_init(|| {
 		let text = store::config_dir()
 			.and_then(|folder| std::fs::read_to_string(folder.join("kdeglobals")).ok())
 			.unwrap_or_default();
 		(
-			font_in(&text, "font=").unwrap_or_else(|| usual_font("sans-serif")),
-			font_in(&text, "fixed=").unwrap_or_else(|| usual_font("monospace")),
+			font_in(&text, "font=").unwrap_or_else(|| usual(c"sans-serif")),
+			font_in(&text, "fixed=").unwrap_or_else(|| usual(c"monospace")),
 		)
 	})
-}
-
-/// The font that the system uses for `sans-serif` or `monospace`. GPUI only knows fonts by their
-/// own names.
-fn usual_font(kind: &str) -> String {
-	std::process::Command::new("fc-match")
-		.args(["--format", "%{family[0]}", kind])
-		.output()
-		.ok()
-		.and_then(|output| String::from_utf8(output.stdout).ok())
-		.filter(|name| !name.is_empty())
-		.unwrap_or_else(|| kind.to_owned())
 }
 
 /// Finds `fixed=IBM Plex Mono,10,…` in the `[General]` part of kdeglobals.

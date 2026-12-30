@@ -8,6 +8,7 @@ mod awake;
 mod card_volume;
 mod exclusive;
 mod folder_watch;
+mod fontconfig;
 mod format;
 mod history;
 mod keys;

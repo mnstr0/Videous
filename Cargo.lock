@@ -5493,6 +5493,7 @@ dependencies = [
  "serde_json",
  "wayland-client",
  "wayland-protocols",
+ "yeslogic-fontconfig-sys",
  "zbus 5.19.2",
 ]
 
