@@ -6,13 +6,11 @@
 //! through ALSA. No sound server mixes or resamples anything on the way then,
 //! and the card runs at each file's own sample rate.
 //!
-//! `src/qml/ExclusiveSound.qml` decides when to use a card, and
-//! `cpp/cardreservation.cpp` asks PipeWire to let go of it.
+//! `exclusive.rs` decides when to use a card, and `reservation.rs` asks PipeWire
+//! to let go of it.
 
 use std::fs::read_to_string;
 use std::time::{Duration, Instant};
-
-use qtbridge::qobject;
 
 use crate::card_volume::{self, CardVolume};
 
@@ -26,13 +24,13 @@ const SOUND_SERVERS: [&str; 2] = ["pipewire", "pulseaudio"];
 /// One output of a sound card. Most cards have one. A graphics card has one for
 /// each screen connector.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Card {
-	index: u32,
+pub struct Card {
+	pub index: u32,
 	/// ALSA's short name for the card, such as `USB`.
 	id: String,
 	/// Such as `Schiit Bifrost 2 Unison USB`. Outputs other than the card's
 	/// first have their own name added: `HDA NVidia: HDMI 1`.
-	name: String,
+	pub name: String,
 	/// The output's number on its card.
 	device: u32,
 	usb: bool,
@@ -41,7 +39,7 @@ struct Card {
 impl Card {
 	/// What the settings remember: `USB`, or `NVidia,3` for an output other than
 	/// the first. The index is no use for that, as it can change on every start.
-	fn selector(&self) -> String {
+	pub fn selector(&self) -> String {
 		if self.device == 0 {
 			self.id.clone()
 		} else {
@@ -51,7 +49,7 @@ impl Card {
 
 	/// The `audio-device` for mpv. `hw` is the card itself. ALSA's other names
 	/// for it, such as `plughw` and `front`, may convert the sound.
-	fn mpv_device(&self) -> String {
+	pub fn mpv_device(&self) -> String {
 		format!("alsa/hw:CARD={},DEV={}", self.id, self.device)
 	}
 
@@ -81,18 +79,6 @@ impl Card {
 		})
 	}
 
-	/// Waits until nobody has this output open. Returns who still does.
-	fn wait_until_closed(&self) -> Option<Holder> {
-		let deadline = Instant::now() + CLOSE_TIME;
-		loop {
-			let holder = self.holder();
-			if holder.is_none() || Instant::now() >= deadline {
-				return holder;
-			}
-			std::thread::sleep(Duration::from_millis(10));
-		}
-	}
-
 	fn in_use_by(&self, holder: &Holder) -> String {
 		format!("{} is in use by {}", self.name, holder.name)
 	}
@@ -112,12 +98,12 @@ struct Running {
 }
 
 /// The sound as it comes out of the file.
-struct Source<'a> {
-	codec: &'a str,
+pub struct Source<'a> {
+	pub codec: &'a str,
 	/// mpv's name for the kind of samples, such as `s32` or `floatp`.
-	format: &'a str,
-	channels: u32,
-	rate: u32,
+	pub format: &'a str,
+	pub channels: u32,
+	pub rate: u32,
 }
 
 impl Source<'_> {
@@ -137,13 +123,18 @@ impl Source<'_> {
 }
 
 /// Every output that can play, by card and then by number.
-fn cards() -> Vec<Card> {
+pub fn cards() -> Vec<Card> {
 	let read = |path| read_to_string(path).unwrap_or_default();
 	parse_cards(&read("/proc/asound/cards"), &read("/proc/asound/pcm"))
 }
 
-fn find(selector: &str) -> Option<Card> {
+pub fn find(selector: &str) -> Option<Card> {
 	cards().into_iter().find(|card| card.selector() == selector)
+}
+
+/// The card to start with: a USB one, which is most likely a DAC.
+pub fn suggested(cards: &[Card]) -> Option<&Card> {
+	cards.iter().find(|card| card.usb).or(cards.first())
 }
 
 /// Puts together the names of the cards, with lines such as
@@ -240,143 +231,71 @@ fn changes(source: &Source, card: &Running, volume: f64, speed: f64) -> Vec<Stri
 	changes
 }
 
-/// A word for how the sound reaches the card, and a text about it.
-///
-/// - `perfect`: the card gets exactly the samples in the file.
-/// - `direct`: nothing is changed, but the file's codec already lost something,
-///   so there are no original samples to compare with.
-/// - `changed`: the text says what is changed.
-fn quality(source: &Source, card: &Running, volume: f64, speed: f64) -> [String; 2] {
+/// How the sound reaches the card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quality {
+	pub kind: QualityKind,
+	pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QualityKind {
+	/// The card gets exactly the samples in the file.
+	Perfect,
+	/// Nothing is changed, but the file's codec already lost something, so there
+	/// are no original samples to compare with.
+	Direct,
+	/// The text says what is changed.
+	Changed,
+}
+
+fn quality(source: &Source, card: &Running, volume: f64, speed: f64) -> Quality {
 	let changes = changes(source, card, volume, speed);
-	let (word, text) = if !changes.is_empty() {
-		("changed", changes.join(", "))
+	let (kind, text) = if !changes.is_empty() {
+		(QualityKind::Changed, changes.join(", "))
 	} else if source.bits().is_some() {
-		("perfect", format!("bit-perfect {}", kilohertz(card.rate)))
+		let text = format!("bit-perfect {}", kilohertz(card.rate));
+		(QualityKind::Perfect, text)
 	} else {
-		("direct", format!("direct {}", kilohertz(card.rate)))
+		(
+			QualityKind::Direct,
+			format!("direct {}", kilohertz(card.rate)),
+		)
 	};
-	[word.to_owned(), text]
+	Quality { kind, text }
 }
 
-/// The sound cards, for QML. An output is named by its `selector`.
-#[derive(Default)]
-pub struct SoundCards {
-	/// The volume control of the card in use, if it has one.
-	volume: Option<CardVolume>,
-}
-
-#[qobject(Singleton)]
-impl SoundCards {
-	#[qslot]
-	fn selectors(&self) -> Vec<String> {
-		cards().iter().map(Card::selector).collect()
-	}
-
-	/// The card to start with: a USB one, which is most likely a DAC.
-	#[qslot]
-	fn suggested(&self) -> String {
-		let cards = cards();
-		let card = cards.iter().find(|card| card.usb).or(cards.first());
-		card.map_or_else(String::new, Card::selector)
-	}
-
-	#[qslot]
-	fn name(&self, selector: String) -> String {
-		find(&selector).map_or(selector, |card| card.name)
-	}
-
-	/// The card's number, or -1 if it isn't connected.
-	#[qslot]
-	fn index(&self, selector: String) -> i32 {
-		find(&selector).map_or(-1, |card| card.index.cast_signed())
-	}
-
-	#[qslot(qml_name = "mpvDevice")]
-	fn mpv_device(&self, selector: String) -> String {
-		find(&selector).map_or_else(String::new, |card| card.mpv_device())
-	}
-
-	/// Why the card can't be used now, or nothing.
-	#[qslot]
-	fn problem(&self, selector: String) -> String {
-		let Some(card) = find(&selector) else {
-			return format!("The sound card {selector} is not connected");
-		};
-		card.holder()
+impl Card {
+	/// Why the card can't be used now.
+	pub fn problem(&self) -> Option<String> {
+		self.holder()
 			.filter(|holder| !holder.ours && !SOUND_SERVERS.contains(&holder.name.as_str()))
-			.map_or_else(String::new, |holder| card.in_use_by(&holder))
+			.map(|holder| self.in_use_by(&holder))
 	}
 
-	/// Waits a moment for the card to be closed. Returns what is wrong if it
-	/// isn't.
-	#[qslot(qml_name = "waitUntilClosed")]
-	fn wait_until_closed(&self, selector: String) -> String {
-		find(&selector)
-			.and_then(|card| card.wait_until_closed().map(|h| card.in_use_by(&h)))
-			.unwrap_or_default()
+	/// Waits a moment for the card to be closed. Returns what is wrong if it isn't.
+	pub fn wait_until_closed(&self) -> Result<(), String> {
+		let deadline = Instant::now() + CLOSE_TIME;
+		while let Some(holder) = self.holder() {
+			if Instant::now() >= deadline {
+				return Err(self.in_use_by(&holder));
+			}
+			std::thread::sleep(Duration::from_millis(10));
+		}
+		Ok(())
 	}
 
-	/// The name of the card's own volume control, or nothing if it has none.
-	#[qslot(qml_name = "volumeControl")]
-	fn volume_control(&self, selector: String) -> String {
-		find(&selector)
-			.and_then(|card| card_volume::control_name(card.index, card.device, card.usb))
-			.unwrap_or_default()
+	pub fn has_volume_control(&self) -> bool {
+		card_volume::has_control(self.index, self.device, self.usb)
 	}
 
-	/// Starts using the card's own volume control. Returns whether it has one.
-	#[qslot(qml_name = "openVolume")]
-	fn open_volume(&mut self, selector: String) -> bool {
-		self.volume =
-			find(&selector).and_then(|card| CardVolume::open(card.index, card.device, card.usb));
-		self.volume.is_some()
+	pub fn open_volume(&self) -> Option<CardVolume> {
+		CardVolume::open(self.index, self.device, self.usb)
 	}
 
-	/// The card's volume in percent.
-	#[qslot]
-	fn volume(&self) -> f64 {
-		self.volume.as_ref().map_or(100.0, CardVolume::percent)
-	}
-
-	/// Returns the volume that mpv has to add, which is 100 as long as the card
-	/// can do it all.
-	#[qslot(qml_name = "setVolume")]
-	fn set_volume(&self, percent: f64) -> f64 {
-		self.volume
-			.as_ref()
-			.map_or(percent, |volume| volume.set(percent))
-	}
-
-	/// Puts the card's volume back to where it was.
-	#[qslot(qml_name = "closeVolume")]
-	fn close_volume(&mut self) {
-		self.volume = None;
-	}
-
-	/// See `quality` above. Empty while the card is closed.
-	#[qslot]
-	#[allow(clippy::too_many_arguments)]
-	fn quality(
-		&self,
-		selector: String,
-		codec: String,
-		format: String,
-		channels: i32,
-		rate: i32,
-		volume: f64,
-		speed: f64,
-	) -> Vec<String> {
-		let source = Source {
-			codec: &codec,
-			format: &format,
-			channels: channels.cast_unsigned(),
-			rate: rate.cast_unsigned(),
-		};
-		find(&selector)
-			.and_then(|card| card.running())
-			.map_or_else(Vec::new, |card| {
-				quality(&source, &card, volume, speed).to_vec()
-			})
+	/// How the sound reaches the card. Nothing while the card is closed.
+	pub fn quality(&self, source: &Source, volume: f64, speed: f64) -> Option<Quality> {
+		Some(quality(source, &self.running()?, volume, speed))
 	}
 }
 
@@ -417,6 +336,11 @@ mod tests {
 			]
 		);
 		assert_eq!(cards[0].mpv_device(), "alsa/hw:CARD=NVidia,DEV=3");
+		assert_eq!(
+			suggested(&cards).map(Card::selector),
+			Some("USB".to_owned())
+		);
+		assert_eq!(suggested(&cards[..1]), cards.first());
 	}
 
 	#[test]
@@ -449,34 +373,30 @@ mod tests {
 	fn unchanged_samples_are_bit_perfect() {
 		let cd = source("flac", "s16", 2, 44_100);
 		for bits in [16, 24, 32] {
-			let [word, text] = quality(&cd, &running(bits, 2, 44_100), 100.0, 1.0);
-			assert_eq!(
-				(word.as_str(), text.as_str()),
-				("perfect", "bit-perfect 44.1 kHz")
-			);
+			let found = quality(&cd, &running(bits, 2, 44_100), 100.0, 1.0);
+			assert_eq!(found.kind, QualityKind::Perfect);
+			assert_eq!(found.text, "bit-perfect 44.1 kHz");
 		}
 		let studio = source("truehd", "s32p", 6, 96_000);
-		let [word, _] = quality(&studio, &running(24, 6, 96_000), 100.0, 1.0);
-		assert_eq!(word, "perfect");
+		let found = quality(&studio, &running(24, 6, 96_000), 100.0, 1.0);
+		assert_eq!(found.kind, QualityKind::Perfect);
 	}
 
 	#[test]
 	fn lossy_sound_is_never_called_bit_perfect() {
 		let film = source("aac", "floatp", 2, 48_000);
-		let expected = ["direct".to_owned(), "direct 48 kHz".to_owned()];
-		assert_eq!(
-			quality(&film, &running(32, 2, 48_000), 100.0, 1.0),
-			expected
-		);
+		let found = quality(&film, &running(32, 2, 48_000), 100.0, 1.0);
+		assert_eq!(found.kind, QualityKind::Direct);
+		assert_eq!(found.text, "direct 48 kHz");
 	}
 
 	#[test]
 	fn every_change_is_named() {
 		let studio = source("pcm_s32le", "s32", 6, 192_000);
-		let [word, text] = quality(&studio, &running(16, 2, 48_000), 99.0, 1.5);
-		assert_eq!(word, "changed");
+		let found = quality(&studio, &running(16, 2, 48_000), 99.0, 1.5);
+		assert_eq!(found.kind, QualityKind::Changed);
 		assert_eq!(
-			text,
+			found.text,
 			"192 → 48 kHz, 6 → 2 channels, 32 → 16 bit, software volume, speed"
 		);
 	}

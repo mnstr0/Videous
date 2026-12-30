@@ -270,7 +270,7 @@ impl MenuBar {
 					item("volumeDown"),
 					item("mute").checked(state.settings.muted),
 				],
-				items(&["exclusive"]),
+				vec![item("exclusive").checked(state.settings.exclusive)],
 			],
 			Kind::Subtitles => {
 				let tracks = player.subtitle_tracks();
@@ -402,9 +402,6 @@ impl Render for MenuBar {
 	}
 }
 
-/// Actions that still have to be ported from the Qt version.
-pub const MISSING: &[&str] = &["exclusive"];
-
 /// A menu entry that runs an action.
 pub fn action_item(
 	state: &AppState,
@@ -413,7 +410,6 @@ pub fn action_item(
 ) -> PopupMenuItem {
 	PopupMenuItem::new(state.action_text(name))
 		.keys(state.first_key(name))
-		.disabled(MISSING.contains(&name))
 		.on_click(run(workspace, name))
 }
 

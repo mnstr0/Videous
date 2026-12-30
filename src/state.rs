@@ -11,6 +11,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{AppContext, Context, SharedString};
 use serde_json::Value;
 
+use crate::exclusive::Exclusive;
 use crate::history::History;
 use crate::library::Library;
 use crate::player::{self, Change, OBSERVED, Player};
@@ -51,6 +52,7 @@ pub struct AppState {
 	pub library_changed: bool,
 	pub checks: Checks,
 	pub player: Player,
+	pub exclusive: Exclusive,
 	/// Dropped before the video, so mpv is quiet by then.
 	listener: Option<Listener>,
 	video: Option<Video>,
@@ -144,6 +146,7 @@ impl AppState {
 			library_changed: false,
 			checks: Checks::default(),
 			player,
+			exclusive: Exclusive::default(),
 			listener: Some(listener),
 			video: None,
 			remote,
@@ -219,6 +222,7 @@ impl AppState {
 						};
 					}
 					if redraw {
+						state.follow_card(cx);
 						cx.notify();
 					}
 				});
@@ -244,7 +248,10 @@ impl AppState {
 				Change::Ended => self.finish(cx),
 				Change::Shown => {}
 			},
-			mpv::Event::Failed => self.player.failed = true,
+			mpv::Event::Failed => {
+				self.player.failed = true;
+				self.exclusive.opening = false;
+			}
 			mpv::Event::Reply(player::SCREENSHOT, result) => {
 				let file = result.ok().and_then(|value| {
 					let file = value["filename"].as_str()?;
@@ -337,6 +344,7 @@ impl AppState {
 			return;
 		}
 		self.remember_position();
+		self.close_card();
 		if let Err(problem) = self.save() {
 			log::error!("{problem}");
 		}
@@ -437,6 +445,7 @@ impl AppState {
 		} else {
 			0.0
 		};
+		self.prepare_card(cx);
 		self.player.open(path, start, self.settings.show_subtitles);
 		self.history.opened(path.to_owned());
 		if start > 0.0 {
@@ -522,9 +531,8 @@ impl AppState {
 	}
 
 	pub fn set_volume(&mut self, volume: f64, cx: &mut Context<Self>) {
-		self.settings.volume = volume.clamp(0.0, 100.0).round();
-		self.player.follow_settings(&self.settings);
-		self.say(format!("Volume {}%", self.settings.volume), cx);
+		self.change_volume(volume.clamp(0.0, 100.0).round());
+		self.say(format!("Volume {}%", self.volume()), cx);
 	}
 
 	/// Pauses while the window is hidden, if the user wants that, and carries on when it is
@@ -604,6 +612,7 @@ impl AppState {
 			theme::apply(now.retro, &now.ink, &now.theme, cx);
 		}
 		self.player.follow_settings(&self.settings);
+		self.follow_card(cx);
 		cx.notify();
 	}
 
@@ -665,16 +674,17 @@ impl AppState {
 			"volumeUp" | "volumeDown" => {
 				let step = f64::from(self.settings.volume_step);
 				let change = if name == "volumeUp" { step } else { -step };
-				return self.set_volume(self.settings.volume + change, cx);
+				return self.set_volume(self.volume() + change, cx);
 			}
 			"mute" => {
 				self.settings.muted = !self.settings.muted;
 				Some(if self.settings.muted {
 					"Muted".to_owned()
 				} else {
-					format!("Volume {}%", self.settings.volume.round())
+					format!("Volume {}%", self.volume().round())
 				})
 			}
+			"exclusive" => self.toggle_exclusive(cx),
 			"speedUp" => Some(self.player.change_speed(self.player.speed + 0.1)),
 			"speedDown" => Some(self.player.change_speed(self.player.speed - 0.1)),
 			"speedReset" => Some(self.player.change_speed(1.0)),

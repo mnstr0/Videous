@@ -44,6 +44,10 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 futures = "0.3"
 # Moves files to the trash through the desktop. GPUI uses the same version for file dialogs.
 ashpd = { version = "0.13", default-features = false, features = ["async-io", "trash"] }
+# The sound cards' own volume controls, for exclusive output.
+alsa = "0.11"
+# Asks PipeWire for a sound card over the desktop's message bus. GPUI uses the same version.
+zbus = { version = "5", default-features = false, features = ["async-io"] }
 # Ends the program properly on Ctrl+C and at logout.
 ctrlc = { version = "3", features = ["termination"] }
 # System calls that the Rust standard library does not offer.

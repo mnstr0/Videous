@@ -38,7 +38,12 @@ impl NowPlaying {
 }
 
 /// Labels and values. What isn't known is left out.
-fn details(player: &Player, size: &str, hdr_active: bool) -> Vec<(&'static str, String)> {
+fn details(
+	player: &Player,
+	size: &str,
+	hdr_active: bool,
+	output: String,
+) -> Vec<(&'static str, String)> {
 	let name = playlists::file_name(&player.path);
 	let folder = player.path.strip_suffix(name).unwrap_or_default();
 	let folder = match folder.trim_end_matches('/') {
@@ -76,6 +81,7 @@ fn details(player: &Player, size: &str, hdr_active: bool) -> Vec<(&'static str, 
 		("Decoder", decoder.to_owned()),
 		("Audio", format::details("", 0, 0, 0.0, &player.audio_codec)),
 		("Sound", format::sound(&player.channels, player.sample_rate)),
+		("Output", output),
 		(
 			"Subtitles",
 			subtitles.map(|track| track.label()).unwrap_or_default(),
@@ -97,7 +103,15 @@ impl Render for NowPlaying {
 		}
 		let details = player.has_file().then(|| {
 			let title = player.media_title.clone();
-			(title, details(player, &self.size.1, state.hdr_active))
+			(
+				title,
+				details(
+					player,
+					&self.size.1,
+					state.hdr_active,
+					state.exclusive.description(),
+				),
+			)
 		});
 
 		v_flex()
@@ -192,7 +206,7 @@ mod tests {
 		// mpv says "no" for music too, which has nothing to decode.
 		player.update("hwdec-current", &json!("no"));
 		assert_eq!(
-			details(&player, "", false),
+			details(&player, "", false, String::new()),
 			[
 				("File", "A film.mkv".to_owned()),
 				("Folder", "/films".to_owned()),
@@ -201,6 +215,9 @@ mod tests {
 			]
 		);
 		player.path = "/film.mkv".to_owned();
-		assert_eq!(details(&player, "", false)[1], ("Folder", "/".to_owned()));
+		assert_eq!(
+			details(&player, "", false, String::new())[1],
+			("Folder", "/".to_owned())
+		);
 	}
 }

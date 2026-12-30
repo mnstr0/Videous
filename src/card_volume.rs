@@ -130,7 +130,7 @@ impl CardVolume {
 		match self.apply(level) {
 			Ok(()) => rest,
 			Err(error) => {
-				eprintln!("Cannot set the sound card's volume: {error}");
+				log::warn!("cannot set the sound card's volume: {error}");
 				percent
 			}
 		}
@@ -170,10 +170,9 @@ impl Drop for CardVolume {
 	}
 }
 
-/// The name of the control that `CardVolume::open` would use.
-pub fn control_name(card: u32, device: u32, usb: bool) -> Option<String> {
-	let (_, id) = find_control(card, device, usb)?;
-	id.get_name().ok().map(str::to_owned)
+/// Whether `CardVolume::open` would find a control.
+pub fn has_control(card: u32, device: u32, usb: bool) -> bool {
+	find_control(card, device, usb).is_some()
 }
 
 fn find_control(card: u32, device: u32, usb: bool) -> Option<(Mixer, SelemId)> {

@@ -17,6 +17,7 @@ use gpui::{
 use crate::actions::ACTIONS;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
+use crate::sound_card::{self, Card};
 use crate::state::{AppState, REPEAT_MODES};
 use crate::ui::button::{Button, pressable};
 use crate::ui::menu::{PopupMenu, PopupMenuItem};
@@ -62,6 +63,8 @@ struct Shared {
 	subtitle_color: Entity<InputState>,
 	border_color: Entity<InputState>,
 	search: Entity<InputState>,
+	/// A sound card, and whether it has a volume control of its own.
+	volume_control: RefCell<(String, bool)>,
 	/// The shortcut that is being changed.
 	capture: RefCell<Option<Capture>>,
 	/// The button that asks whether to go ahead.
@@ -183,6 +186,7 @@ fn shared(state: &Entity<AppState>, window: &mut Window, cx: &mut App) -> Shared
 		subtitle_color,
 		border_color,
 		search,
+		volume_control: RefCell::default(),
 		capture: RefCell::new(None),
 		asking: Cell::new(None),
 		_subscriptions: subscriptions,
@@ -203,7 +207,7 @@ fn form(ctx: &Ctx, cx: &App) -> SettingsForm {
 		.page(general(ctx, cx))
 		.page(playback(ctx, cx))
 		.page(playlist(ctx))
-		.page(audio(ctx))
+		.page(audio(ctx, cx))
 		.page(subtitles(ctx, cx))
 		.page(mouse(ctx))
 		.page(shortcuts(ctx, cx))
@@ -887,22 +891,67 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 		)
 }
 
-fn audio(ctx: &Ctx) -> SettingPage {
+/// The cards that are connected now.
+fn card_choice(ctx: &Ctx, cx: &App) -> SettingItem {
+	let cards = sound_card::cards();
+	let chosen = &ctx.state.read(cx).settings.sound_card;
+	let card = if chosen.is_empty() {
+		sound_card::suggested(&cards)
+	} else {
+		cards.iter().find(|card| card.selector() == *chosen)
+	};
+	let used = card.map_or_else(|| chosen.clone(), Card::selector);
+	let mut options: Vec<_> = cards
+		.iter()
+		.map(|card| (card.selector().into(), card.name.clone().into()))
+		.collect();
+	if card.is_none() && !used.is_empty() {
+		options.push((used.clone().into(), used.clone().into()));
+	}
+	// The dialog is drawn again and again, so the card is only asked when another one is chosen.
+	let mut asked = ctx.volume_control.borrow_mut();
+	if asked.0 != used {
+		*asked = (used.clone(), card.is_some_and(Card::has_volume_control));
+	}
+	let description = if card.is_none() {
+		"This card is not connected."
+	} else if asked.1 {
+		"The volume bar moves this card's own volume control, which keeps the samples as they are."
+	} else {
+		"This card has no volume control of its own. Only a volume of 100% keeps the samples as \
+		 they are."
+	};
+	let writer = ctx.clone();
+	SettingItem::new(
+		"Sound card",
+		SettingField::dropdown(
+			options,
+			move |_| used.clone().into(),
+			move |id, cx| change(&writer, cx, |settings| settings.sound_card = id.to_string()),
+		),
+	)
+	.description(description)
+}
+
+fn audio(ctx: &Ctx, cx: &App) -> SettingPage {
 	SettingPage::new("Audio")
 		.group(
-			SettingGroup::new().title("Exclusive output (ALSA)").item(
-				switch(
-					ctx,
-					"Exclusive output",
-					|settings| settings.exclusive,
-					|settings, on| settings.exclusive = on,
+			SettingGroup::new()
+				.title("Exclusive output (ALSA)")
+				.item(
+					switch(
+						ctx,
+						"Exclusive output",
+						|settings| settings.exclusive,
+						|settings, on| settings.exclusive = on,
+					)
+					.description(
+						"Plays straight to the sound card, so that a DAC gets the file's own samples \
+					 (bit-perfect). While a file is open, other apps can't use the card and the \
+					 desktop's volume has no effect on it.",
+					),
 				)
-				.description(
-					"Not in the GPUI version yet. Until then, sound goes through the desktop as \
-						 usual, whatever this says.",
-				)
-				.disabled(true),
-			),
+				.item(card_choice(ctx, cx)),
 		)
 		.group(
 			SettingGroup::new()

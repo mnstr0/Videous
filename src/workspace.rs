@@ -19,9 +19,10 @@ use gpui::{
 	anchored, black, canvas, deferred, div, prelude::FluentBuilder, px,
 };
 
-use crate::menu_bar::{MISSING, MenuBar, action_item, fill};
+use crate::menu_bar::{MenuBar, action_item, fill};
 use crate::now_playing::NowPlaying;
 use crate::playlist_panel::PlaylistPanel;
+use crate::sound_card::QualityKind;
 use crate::state::AppState;
 use crate::ui::button::Button;
 use crate::ui::menu::{PopupMenu, PopupMenuItem, open_menu};
@@ -143,7 +144,7 @@ impl Workspace {
 			cx.subscribe(&volume, |this, _, event, cx| {
 				let (SliderEvent::Change(volume) | SliderEvent::Release(volume)) = *event;
 				this.state.update(cx, |state, cx| {
-					if f64::from(volume) != state.settings.volume {
+					if f64::from(volume) != state.volume() {
 						state.set_volume(f64::from(volume), cx);
 					}
 				});
@@ -197,7 +198,7 @@ impl Workspace {
 		};
 		let position = share(state.player.position);
 		let seek_step = share(f64::from(state.settings.small_step));
-		let volume = state.settings.volume as f32;
+		let volume = state.volume() as f32;
 		let volume_step = state.settings.volume_step as f32;
 		let seeking = state.is_seeking();
 		let title = state.title();
@@ -272,12 +273,6 @@ impl Workspace {
 			// The settings open on the list of themes.
 			"settings" | "selectTheme" => settings_dialog::open(&self.state, window, cx),
 			"about" => about_dialog::open(window, cx),
-			_ if MISSING.contains(&name) => {
-				self.state.update(cx, |state, cx| {
-					let text = state.action_text(name);
-					state.say(format!("{text}: not in the GPUI version yet"), cx);
-				});
-			}
 			_ => self.state.update(cx, |state, cx| state.run(name, cx)),
 		}
 	}
@@ -734,7 +729,7 @@ impl Workspace {
 		let player = &state.player;
 		let (has_file, playing) = (player.has_file(), player.playing());
 		let settings = &state.settings;
-		let volume = settings.volume;
+		let volume = state.volume();
 		let volume_icon = if settings.muted || volume == 0.0 {
 			IconName::VolumeX
 		} else if volume < 50.0 {
@@ -975,6 +970,16 @@ impl Workspace {
 				(format!("{kind} → SDR"), theme.muted_foreground)
 			}
 		});
+		// Only with exclusive output. Green when the card gets the file's own samples, amber when
+		// something changes them.
+		let quality = state.exclusive.quality.as_ref().map(|quality| {
+			let color = match quality.kind {
+				QualityKind::Perfect => theme.success,
+				QualityKind::Direct => theme.muted_foreground,
+				QualityKind::Changed => theme.warning,
+			};
+			(format!("● {}", quality.text), color)
+		});
 		let summary = playlists::summary(state.playlist());
 		let speed =
 			(player.speed != 1.0).then(|| (format!("{:.2}× speed", player.speed), theme.primary));
@@ -994,7 +999,7 @@ impl Workspace {
 			.child(left)
 			.child(div().min_w_0().truncate().child(details))
 			.children(
-				[decoder, hdr, speed]
+				[decoder, hdr, quality, speed]
 					.into_iter()
 					.flatten()
 					.map(|(text, color)| div().flex_none().text_color(color).child(text)),

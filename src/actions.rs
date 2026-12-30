@@ -91,9 +91,6 @@ mod tests {
 	fn every_action_does_something() {
 		let code = concat!(include_str!("state.rs"), include_str!("workspace.rs"));
 		for action in ACTIONS {
-			if crate::menu_bar::MISSING.contains(&action.name) {
-				continue;
-			}
 			let case = format!("\"{}\" =>", action.name);
 			let shared = format!("\"{}\"\n", action.name);
 			let shared_line = format!("\"{}\" |", action.name);

@@ -30,6 +30,10 @@ pub const OBSERVED: &[&str] = &[
 	"current-tracks/audio/codec",
 	"audio-params/samplerate",
 	"audio-params/hr-channels",
+	"audio-params/channel-count",
+	"audio-params/format",
+	"audio-out-params",
+	"current-ao",
 	"track-list",
 	"sub-delay",
 	"speed",
@@ -201,6 +205,14 @@ pub struct Player {
 	pub sample_rate: i32,
 	/// Such as `stereo` or `5.1`.
 	pub channels: String,
+	pub channel_count: i32,
+	/// mpv's name for the kind of samples, such as `s32` or `floatp`.
+	pub sample_format: String,
+	/// Where the sound goes: `pipewire`, `alsa`, `null`, or empty for nowhere.
+	pub output: String,
+	/// Set while the volume bar moves the sound card's own volume: the percent that mpv has to
+	/// do on top of that.
+	pub rest_of_volume: Option<f64>,
 	pub speed: f64,
 	subtitle_delay: f64,
 	/// The curve that turns the file's numbers into light, such as `pq`.
@@ -242,6 +254,10 @@ impl Player {
 			audio_codec: String::new(),
 			sample_rate: 0,
 			channels: String::new(),
+			channel_count: 0,
+			sample_format: String::new(),
+			output: String::new(),
+			rest_of_volume: None,
 			speed: 1.0,
 			subtitle_delay: 0.0,
 			gamma: String::new(),
@@ -259,7 +275,12 @@ impl Player {
 
 	/// Tells mpv about changed settings.
 	pub fn follow_settings(&mut self, settings: &Settings) {
-		for (name, value) in options(settings) {
+		for (name, mut value) in options(settings) {
+			if name == "volume"
+				&& let Some(rest) = self.rest_of_volume
+			{
+				value = rest.to_string();
+			}
 			if self.sent.get(name) != Some(&value) {
 				self.mpv.set(name, &value);
 				self.sent.insert(name, value);
@@ -301,6 +322,9 @@ impl Player {
 			"current-tracks/audio/codec" => self.audio_codec = text(),
 			"audio-params/samplerate" => self.sample_rate = size(),
 			"audio-params/hr-channels" => self.channels = text(),
+			"audio-params/channel-count" => self.channel_count = size(),
+			"audio-params/format" => self.sample_format = text(),
+			"current-ao" => self.output = text(),
 			"track-list" => {
 				let tracks = value.as_array().map(Vec::as_slice).unwrap_or_default();
 				self.tracks = tracks.iter().map(Track::read).collect();
@@ -351,6 +375,11 @@ impl Player {
 		self.tracks_of("sub")
 	}
 
+	/// Whether a sound track of the file is on.
+	pub fn has_sound(&self) -> bool {
+		Self::selected(&self.audio_tracks()) > 0
+	}
+
 	/// The number of the track in use, or 0 for none.
 	fn selected(tracks: &[&Track]) -> i64 {
 		tracks.iter().find(|t| t.selected).map_or(0, |t| t.id)
@@ -384,6 +413,11 @@ impl Player {
 		} else {
 			self.set_paused(!self.paused);
 		}
+	}
+
+	/// Sends the sound somewhere else, such as `alsa/hw:CARD=USB,DEV=0` or `auto`.
+	pub fn set_device(&self, device: &str) {
+		self.mpv.set("audio-device", device);
 	}
 
 	pub fn stop(&self) {
