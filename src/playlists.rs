@@ -139,6 +139,24 @@ impl AppState {
 		.detach();
 	}
 
+	/// Makes a playlist of everything in a folder and shows it, without playing it.
+	pub fn add_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+		let paths = [folder.clone()];
+		let search = cx.background_spawn(async move { media::collect(&paths) });
+		cx.spawn(async move |this, cx| {
+			let entries = search.await;
+			let _ = this.update(cx, |state, cx| {
+				if entries.is_empty() {
+					state.say("There are no videos or music in there", cx);
+					return;
+				}
+				state.library.add_folder(&folder, entries);
+				state.playlists_changed(cx);
+			});
+		})
+		.detach();
+	}
+
 	fn insert(&mut self, entries: Vec<Entry>, name: &str, row: usize, cx: &mut Context<Self>) {
 		if entries.is_empty() {
 			self.say("There are no videos or music in there", cx);

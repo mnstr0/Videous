@@ -34,6 +34,7 @@ A local video player for Linux, written in Rust and modeled on KDE's [Haruna](ht
 
 - Add the folders that your videos are in, and browse each one as a tree in the Library panel. It follows changes on the disk by itself (on network drives within a minute)
 - Play a whole folder: it becomes a playlist of everything inside it, named after the folder
+- Press `+` on a folder to make its playlist without playing it
 - Open a single file, or add files and folders to the playlist on screen
 
 **Playlists**

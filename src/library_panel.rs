@@ -355,6 +355,15 @@ impl LibraryPanel {
 		});
 	}
 
+	/// Makes a playlist of a folder without playing it.
+	fn make_playlist(&mut self, row: usize, cx: &mut Context<Self>) {
+		if let Some(row) = self.tree.rows().get(row) {
+			let path = row.spot.path.clone();
+			self.state
+				.update(cx, |state, cx| state.add_folder(path, cx));
+		}
+	}
+
 	fn add_to_playlist(&mut self, row: usize, cx: &mut Context<Self>) {
 		if let Some(row) = self.tree.rows().get(row) {
 			let paths = vec![row.spot.path.clone()];
@@ -517,6 +526,10 @@ impl LibraryPanel {
 				Self::item("Refresh", "F5", cx, Self::refresh),
 			],
 		];
+		if kind != Kind::File {
+			let make = Self::item("New Playlist", "", cx, on_cursor(Self::make_playlist));
+			groups[0].insert(1, make);
+		}
 		if kind == Kind::Library {
 			groups.push(vec![Self::item(
 				"Remove from Library",
@@ -611,6 +624,15 @@ impl LibraryPanel {
 			.text_color(theme.muted_foreground)
 			.child(div().flex_1().child("LIBRARY"))
 			.child(
+				Button::new("refresh-library")
+					.icon(IconName::Refresh)
+					.ghost()
+					.small()
+					.disabled(self.tree.rows().is_empty())
+					.when(!menu_is_open, |button| button.tooltip("Refresh (F5)"))
+					.on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+			)
+			.child(
 				Button::new("library-menu")
 					.icon(IconName::Ellipsis)
 					.ghost()
@@ -619,15 +641,6 @@ impl LibraryPanel {
 					.on_click(cx.listener(|this, _, window, cx| {
 						this.open_panel_menu(window, cx);
 					})),
-			)
-			.child(
-				Button::new("refresh-library")
-					.icon(IconName::Refresh)
-					.ghost()
-					.small()
-					.disabled(self.tree.rows().is_empty())
-					.when(!menu_is_open, |button| button.tooltip("Refresh (F5)"))
-					.on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
 			)
 	}
 
@@ -668,7 +681,11 @@ impl LibraryPanel {
 				// Pressing it shouldn't also press the row.
 				.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 		};
-		let play_tip = if is_file { "Play" } else { "Play as Playlist" };
+		let (play_tip, add_tip) = if is_file {
+			("Play", "Add to Playlist")
+		} else {
+			("Play as Playlist", "New Playlist")
+		};
 		// They lie over the end of the name, which has the whole width without them.
 		let buttons =
 			div()
@@ -693,14 +710,16 @@ impl LibraryPanel {
 								this.play(index, cx);
 							}),
 						))
-						.child(
-							button("library-add", IconName::Plus, "Add to Playlist").on_click(
-								cx.listener(move |this, _, _, cx| {
-									cx.stop_propagation();
+						.child(button("library-add", IconName::Plus, add_tip).on_click(
+							cx.listener(move |this, _, _, cx| {
+								cx.stop_propagation();
+								if is_file {
 									this.add_to_playlist(index, cx);
-								}),
-							),
-						),
+								} else {
+									this.make_playlist(index, cx);
+								}
+							}),
+						)),
 				);
 
 		h_flex()

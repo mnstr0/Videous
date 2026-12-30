@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::media::Entry;
-use crate::playlist::Playlist;
+use crate::playlist::{Item, Playlist};
 use crate::playlists::file_name;
 use crate::sorting::Rule;
 use crate::{m3u, media, store};
@@ -180,10 +180,16 @@ impl Library {
 		self.active = 0;
 	}
 
-	/// Makes a playlist of a folder's files, named after it, and marks the first file as playing.
-	/// A playlist that was made from this folder before is used again, with its sorting, and
-	/// brought up to date.
+	/// Makes a playlist of a folder's files and marks the first file as playing.
 	pub fn open_folder(&mut self, folder: &str, entries: Vec<Entry>) {
+		self.add_folder(folder, entries);
+		self.active = self.visible;
+		self.active_list().set_playing(Some(0));
+	}
+
+	/// Makes a playlist of a folder's files, named after it, and shows it. A playlist that was
+	/// made from this folder before is used again, with its sorting, and brought up to date.
+	pub fn add_folder(&mut self, folder: &str, entries: Vec<Entry>) {
 		let index = self.list_for(folder);
 		let list = &mut self.lists[index];
 		list.set_search(String::new());
@@ -200,12 +206,15 @@ impl Library {
 				.into_iter()
 				.map(|entry| known.remove(&entry.path).unwrap_or(entry))
 				.collect();
+			let playing = list.playing_item().map(|item| item.entry.path.clone());
 			list.clear();
 			list.insert(0, entries);
+			if let Some(path) = playing {
+				let is_playing = |item: &Item| item.entry.path == path;
+				list.set_playing(list.items.iter().position(is_playing));
+			}
 		}
-		list.set_playing(Some(0));
 		self.visible = index;
-		self.active = index;
 	}
 
 	/// The playlist for a folder: an earlier one, or a new one. Many folders are called
@@ -505,6 +514,21 @@ mod tests {
 		library.open_folder("/A/Season 1", entries(&show_a));
 		assert_eq!(library.lists[1].items.len(), 4);
 		assert_eq!(library.active_list().name, "A - Season 1");
+	}
+
+	#[test]
+	fn adding_a_folder_leaves_what_plays_alone() {
+		let mut library = Library::default();
+		library.open_folder("/A", entries(&["/A/2.mkv", "/A/3.mkv"]));
+		library.add_folder("/B", entries(&["/B/1.mkv"]));
+		assert_eq!(names(&library), ["Default", "A", "B"]);
+		assert_eq!((library.visible, library.active), (2, 1));
+		assert!(library.lists[2].playing_item().is_none());
+
+		// The one that plays gets a new file before the one that is playing.
+		library.add_folder("/A", entries(&["/A/1.mkv", "/A/2.mkv", "/A/3.mkv"]));
+		assert_eq!((library.visible, library.active), (1, 1));
+		assert_eq!(library.lists[1].playing_row(), Some(1));
 	}
 
 	#[test]
