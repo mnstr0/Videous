@@ -5,14 +5,11 @@
 //! Finds video and audio files on disk and reads their titles and lengths.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
-use serde::Deserialize;
-
+use crate::probe::{self, Kind, Probe, Tags};
 use crate::{format, m3u};
 
 const VIDEO: &[&str] = &[
@@ -342,68 +339,9 @@ fn sort_key(c: char) -> char {
 	}
 }
 
-/// The part of `ffprobe`'s answer that we use. It writes most numbers as text.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Probe {
-	format: ProbeFormat,
-	streams: Vec<ProbeStream>,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ProbeFormat {
-	duration: String,
-	bit_rate: String,
-	tags: HashMap<String, String>,
-}
-/// The video, or one of the sound or subtitle tracks.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ProbeStream {
-	codec_type: String,
-	codec_name: String,
-	width: i32,
-	height: i32,
-	sample_rate: String,
-	/// Such as `30000/1001`.
-	avg_frame_rate: String,
-	tags: HashMap<String, String>,
-	disposition: Disposition,
-	side_data_list: Vec<SideData>,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Disposition {
-	/// 1 for a cover picture, which isn't a video.
-	attached_pic: i32,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct SideData {
-	/// In degrees. Phones store upright videos as turned ones.
-	rotation: f64,
-}
-
-const PROBE_ENTRIES: &str = "format=duration,bit_rate:format_tags:stream=codec_type,codec_name,\
-	width,height,sample_rate,avg_frame_rate:stream_tags:stream_disposition=attached_pic:\
-	stream_side_data=rotation";
-
-/// Reads the facts about a file with `ffprobe`, a part of FFmpeg. A file it
-/// can't read gives an entry without them. The error means that `ffprobe`
-/// itself can't be started.
-pub fn probe(path: String) -> std::io::Result<Entry> {
-	let output = Command::new("ffprobe")
-		// Only look at the file itself, never at a web address named in it.
-		.args(["-v", "error", "-protocol_whitelist", "file"])
-		.args(["-show_entries", PROBE_ENTRIES, "-of", "json", "-i"])
-		.arg(&path)
-		.stdin(Stdio::null())
-		.output()?;
-	let probe = if output.status.success() {
-		serde_json::from_slice(&output.stdout).unwrap_or_default()
-	} else {
-		Probe::default()
-	};
+/// Reads the facts about a file. One that can't be read gives an entry without them.
+pub fn read(path: String) -> Entry {
+	let probe = probe::read(&path).unwrap_or_default();
 	let mut entry = read_probe(path, &probe);
 	if let (Some(info), Ok(file)) = (&mut entry.info, std::fs::metadata(&entry.path)) {
 		info.size = file.len() as f64;
@@ -413,13 +351,12 @@ pub fn probe(path: String) -> std::io::Result<Entry> {
 			.and_then(|time| time.duration_since(UNIX_EPOCH).ok())
 			.map_or(0.0, |time| time.as_secs_f64());
 	}
-	Ok(entry)
+	entry
 }
 
 fn read_probe(path: String, probe: &Probe) -> Entry {
 	// Some kinds of files keep their tags in the sound track.
-	let all_tags =
-		|| std::iter::once(&probe.format.tags).chain(probe.streams.iter().map(|s| &s.tags));
+	let all_tags = || std::iter::once(&probe.tags).chain(probe.tracks.iter().map(|t| &t.tags));
 	let tag = |name: &str| {
 		all_tags()
 			.flatten()
@@ -428,19 +365,18 @@ fn read_probe(path: String, probe: &Probe) -> Entry {
 	};
 	// Tracks have titles of their own, such as "Commentary", so for a video only
 	// the title of the whole file counts.
-	let has_title =
-		|tags: &HashMap<String, String>| tags.keys().any(|key| key.eq_ignore_ascii_case("title"));
-	let title = if has_title(&probe.format.tags) || is_audio(&path) {
+	let has_title = |tags: &Tags| {
+		tags.iter()
+			.any(|(key, _)| key.eq_ignore_ascii_case("title"))
+	};
+	let title = if has_title(&probe.tags) || is_audio(&path) {
 		tag("title")
 	} else {
 		String::new()
 	};
-	let stream = |kind: &str| {
-		let mut streams = probe.streams.iter();
-		streams.find(|s| s.codec_type == kind && s.disposition.attached_pic == 0)
-	};
+	let track = |kind: Kind| probe.tracks.iter().find(|track| track.kind == kind);
 	let mut info = Info {
-		bitrate: leading_number(&probe.format.bit_rate),
+		bitrate: probe.bitrate,
 		track: leading_number(&tag("track")),
 		disc: leading_number(&tag("disc")),
 		year: leading_number(&tag("date")),
@@ -452,26 +388,22 @@ fn read_probe(path: String, probe: &Probe) -> Entry {
 		lyricist: tag("lyricist"),
 		..Info::EMPTY
 	};
-	if let Some(audio) = stream("audio") {
-		info.audio_codec = format::details("", 0, 0, 0.0, &audio.codec_name);
-		info.sample_rate = leading_number(&audio.sample_rate);
+	if let Some(audio) = track(Kind::Audio) {
+		info.audio_codec = format::details("", 0, 0, 0.0, &audio.codec);
+		info.sample_rate = audio.sample_rate;
 	}
-	if let Some(video) = stream("video") {
-		info.video_codec = format::details(&video.codec_name, 0, 0, 0.0, "");
-		info.frame_rate = fraction(&video.avg_frame_rate);
+	if let Some(video) = track(Kind::Video) {
+		info.video_codec = format::details(&video.codec, 0, 0, 0.0, "");
+		info.frame_rate = video.frame_rate;
 		(info.width, info.height) = (video.width, video.height);
-		if video
-			.side_data_list
-			.iter()
-			.any(|data| data.rotation % 180.0 != 0.0)
-		{
+		if video.rotation % 180.0 != 0.0 {
 			std::mem::swap(&mut info.width, &mut info.height);
 		}
 	}
 	Entry {
 		path,
 		title,
-		duration: probe.format.duration.parse().unwrap_or(0.0),
+		duration: probe.duration,
 		info: Some(Box::new(info)),
 	}
 }
@@ -484,20 +416,10 @@ fn leading_number(text: &str) -> f64 {
 	text[..end].parse().unwrap_or(0.0)
 }
 
-/// `30000/1001` is 29.97. `0/0` means unknown.
-fn fraction(text: &str) -> f64 {
-	let (top, bottom) = text.split_once('/').unwrap_or((text, "1"));
-	let bottom = leading_number(bottom);
-	if bottom > 0.0 {
-		leading_number(top) / bottom
-	} else {
-		0.0
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::probe::Track;
 	use crate::store::TestFolder;
 
 	fn names(entries: &[Entry]) -> Vec<&str> {
@@ -634,48 +556,76 @@ mod tests {
 		assert!(!is_inside("/x.mkv/y", "/x.mkv", true));
 	}
 
-	fn read(path: &str, json: &str) -> Entry {
-		let probe = serde_json::from_str(json).expect("the test JSON is valid");
-		read_probe(path.to_owned(), &probe)
+	fn tags(tags: &[(&str, &str)]) -> Tags {
+		(tags.iter())
+			.map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+			.collect()
 	}
 
 	#[test]
-	fn reads_what_ffprobe_says_about_a_video() {
-		let json = r#"{
-			"streams": [
-				{"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
-				{"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
-					"avg_frame_rate": "30000/1001", "side_data_list": [{"rotation": -90}]},
-				{"codec_type": "audio", "codec_name": "aac", "sample_rate": "48000",
-					"tags": {"title": "Commentary"}}
-			],
-			"format": {"duration": "12.500000", "bit_rate": "9000"}
-		}"#;
-		let entry = read("a.mkv", json);
+	fn understands_a_video() {
+		let cover = Track {
+			codec: "mjpeg".to_owned(),
+			..Track::default()
+		};
+		let video = Track {
+			kind: Kind::Video,
+			codec: "h264".to_owned(),
+			width: 1920,
+			height: 1080,
+			rotation: -90.0,
+			frame_rate: 29.97,
+			..Track::default()
+		};
+		let audio = Track {
+			kind: Kind::Audio,
+			codec: "aac".to_owned(),
+			sample_rate: 48000.0,
+			tags: tags(&[("title", "Commentary")]),
+			..Track::default()
+		};
+		let probe = Probe {
+			duration: 12.5,
+			bitrate: 9000.0,
+			tracks: vec![cover, video, audio],
+			..Probe::default()
+		};
+		let entry = read_probe("a.mkv".to_owned(), &probe);
 		assert_eq!((entry.title.as_str(), entry.duration), ("", 12.5));
 		let info = entry.info.expect("the file was read");
 		assert_eq!((info.width, info.height), (1080, 1920), "it is turned");
 		assert_eq!(info.video_codec, "H.264");
-		assert_eq!((info.frame_rate * 100.0).round(), 2997.0);
+		assert_eq!(info.frame_rate, 29.97);
 		assert_eq!((info.sample_rate, info.bitrate), (48000.0, 9000.0));
 	}
 
 	#[test]
-	fn reads_what_ffprobe_says_about_music() {
-		let json = r#"{"streams": [{"codec_type": "audio", "tags": {"TITLE": "Song",
-			"track": "3/12", "DATE": "2001-05-02", "ALBUM_ARTIST": "Band"}}]}"#;
-		let entry = read("a.opus", json);
+	fn understands_music() {
+		let song = Track {
+			kind: Kind::Audio,
+			tags: tags(&[
+				("TITLE", "Song"),
+				("track", "3/12"),
+				("DATE", "2001-05-02"),
+				("ALBUM_ARTIST", "Band"),
+			]),
+			..Track::default()
+		};
+		let probe = Probe {
+			tracks: vec![song],
+			..Probe::default()
+		};
+		let entry = read_probe("a.opus".to_owned(), &probe);
 		assert_eq!(entry.title, "Song");
 		let info = entry.info.expect("the file was read");
 		assert_eq!((info.track, info.year), (3.0, 2001.0));
 		assert_eq!(info.album_artist, "Band");
-		assert_eq!(read("a.mkv", "{}").duration, 0.0);
 	}
 
 	#[test]
-	fn fractions() {
-		assert_eq!(fraction("25/1"), 25.0);
-		assert_eq!(fraction("0/0"), 0.0);
-		assert_eq!(fraction(""), 0.0);
+	fn a_file_that_cannot_be_read_gives_an_entry() {
+		let entry = read("/missing.mkv".to_owned());
+		assert_eq!((entry.path.as_str(), entry.duration), ("/missing.mkv", 0.0));
+		assert_eq!(entry.info.as_deref(), Some(&Info::EMPTY));
 	}
 }

@@ -73,15 +73,14 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.sha }}
 
-      # What Videous is built with, then ffprobe, which goes into the AppImage,
-      # then what the packaging tools use.
+      # What Videous is built with, then what the packaging tools use.
       - name: Install system packages
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             gcc pkg-config libasound2-dev libegl-dev libwayland-dev libmpv-dev \
             libfontconfig-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
-            ffmpeg \
+            libavformat-dev libclang-dev \
             file dpkg-dev
 
       - name: Install Rust stable

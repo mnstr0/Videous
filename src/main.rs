@@ -26,6 +26,7 @@ mod playlist_panel;
 mod playlists;
 mod pointer;
 mod preview;
+mod probe;
 mod reservation;
 mod settings;
 mod settings_dialog;

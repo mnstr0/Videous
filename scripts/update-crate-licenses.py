@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "assets/licenses/LICENSE-rust-crates"
 APACHE = ROOT / "assets/licenses/LICENSE-audious"
-# For libraries that only name this license.
+# For libraries that only name their license.
 MIT = """MIT License
 
 Copyright (c) the authors named above
@@ -35,6 +35,22 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
+WTFPL = """            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+                    Version 2, December 2004
+
+ Copyright (C) 2004 Sam Hocevar <sam@hocevar.net>
+
+ Everyone is permitted to copy and distribute verbatim or modified
+ copies of this license document, and changing it is allowed as long
+ as the name is changed.
+
+            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+  0. You just DO WHAT THE FUCK YOU WANT TO."""
+TEXTS = {"MIT": MIT, "WTFPL": WTFPL}
+
+
 def run(*command):
     return subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
@@ -45,9 +61,9 @@ def license_text(folder, license):
     chosen = [name for name in names if "MIT" in name] or [name for name in names if (folder / name).is_file()]
     chosen += [name for name in names if "UNICODE" in name]
     if not chosen and "Apache" not in license:
-        if license != "MIT":
+        if license not in TEXTS:
             raise SystemExit(f"{folder.name} has no text for its license, {license}")
-        return MIT
+        return TEXTS[license]
     paths = [folder / name for name in chosen] or [APACHE]
     return "\n\n".join(path.read_text().strip() for path in paths)
 

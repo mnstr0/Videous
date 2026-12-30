@@ -70,7 +70,7 @@ All of them need a Wayland desktop, a graphics driver and a file-dialog portal (
 On Arch Linux:
 
 ```bash
-sudo pacman -S --needed base-devel rustup pkgconf mpv ffmpeg alsa-lib wayland fontconfig libxkbcommon-x11 vulkan-icd-loader
+sudo pacman -S --needed base-devel rustup pkgconf clang mpv ffmpeg alsa-lib wayland fontconfig libxkbcommon-x11 vulkan-icd-loader
 rustup default stable
 ```
 
@@ -80,7 +80,7 @@ You also need:
 - **A graphics driver with Vulkan and OpenGL**, plus your card's video decoding driver if you want hardware decoding.
 - **A file-dialog portal**: `xdg-desktop-portal-kde` (KDE) or `xdg-desktop-portal-gnome` (GNOME).
 
-Other distributions need the same libraries with their development files, and mpv 0.38 or newer. Rust must be 1.88 or newer.
+Other distributions need the same libraries with their development files, mpv 0.38 or newer, and libclang, which is only used while building. Rust must be 1.88 or newer.
 
 ### Build and run
 

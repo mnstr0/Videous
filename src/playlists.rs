@@ -16,16 +16,14 @@ use crate::playlist::Playlist;
 use crate::state::AppState;
 use crate::{format, m3u, store};
 
-/// How many files are looked at by `ffprobe` at the same time.
+/// How many files are read at the same time.
 const MAX_CHECKS: usize = 3;
 
 /// The checks for the lengths of files.
 #[derive(Default)]
 pub struct Checks {
-	/// How many `ffprobe` programs are running.
+	/// How many files are being read.
 	running: usize,
-	/// `ffprobe` can't be started, so we don't keep trying.
-	impossible: bool,
 }
 
 /// `3 files · 1:02:03`, or `2 of 3 files · 0:51:02` while searching.
@@ -277,31 +275,25 @@ impl AppState {
 
 	// Titles and lengths
 
-	/// Asks `ffprobe` about files whose length isn't known yet, a few at a time.
+	/// Reads files whose length isn't known yet, a few at a time.
 	pub fn start_checks(&mut self, cx: &mut Context<Self>) {
-		while self.checks.running < MAX_CHECKS && !self.checks.impossible {
+		while self.checks.running < MAX_CHECKS {
 			let Some(path) = self.library.next_unchecked() else {
 				return;
 			};
 			self.checks.running += 1;
-			let check = cx.background_spawn(async move { media::probe(path) });
+			let check = cx.background_spawn(async move { media::read(path) });
 			cx.spawn(async move |this, cx| {
-				let result = check.await;
-				let _ = this.update(cx, |state, cx| state.finish_check(result, cx));
+				let details = check.await;
+				let _ = this.update(cx, |state, cx| state.finish_check(&details, cx));
 			})
 			.detach();
 		}
 	}
 
-	fn finish_check(&mut self, result: io::Result<Entry>, cx: &mut Context<Self>) {
+	fn finish_check(&mut self, details: &Entry, cx: &mut Context<Self>) {
 		self.checks.running -= 1;
-		match result {
-			Ok(details) => self.library.set_details(&details),
-			Err(error) => {
-				self.checks.impossible = true;
-				log::error!("cannot start ffprobe, so lengths stay unknown: {error}");
-			}
-		}
+		self.library.set_details(details);
 		self.playlists_changed(cx);
 		if self.checks.running == 0 {
 			// Only sorted once all is known, so rows don't jump around all the time.

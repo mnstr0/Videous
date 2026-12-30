@@ -141,7 +141,14 @@ mod tests {
 	#[test]
 	fn every_rust_library_we_chose_has_a_license_text() {
 		let texts = find("Other Rust libraries").map_or("", |notice| notice.license);
-		for name in ["gpui", "zbus", "alsa", "libc", "serde_json"] {
+		for name in [
+			"gpui",
+			"zbus",
+			"alsa",
+			"libc",
+			"serde_json",
+			"ffmpeg-sys-next",
+		] {
 			let start = format!("{name} (");
 			assert!(
 				texts.lines().any(|line| line.starts_with(&start)),

@@ -23,7 +23,7 @@ a half-made release or tag behind, delete it first).
 
 The files are built on Ubuntu 26.04, the oldest Ubuntu LTS with mpv 0.38 or newer.
 
-- The **AppImage** and **tar.gz** bring their own mpv, FFmpeg and `ffprobe`. They need
+- The **AppImage** and **tar.gz** bring their own mpv and FFmpeg. They need
   a distribution at least as new as Ubuntu 26.04 (glibc 2.43), and take the graphics drivers,
   ALSA, PipeWire and Wayland's library from the system.
 - The **.deb** uses the system's mpv and FFmpeg, so it needs at least the versions of the Ubuntu

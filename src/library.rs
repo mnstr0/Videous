@@ -336,7 +336,7 @@ impl Library {
 
 	// Titles and lengths
 
-	/// A file that `ffprobe` should look at, first from the playlist on screen.
+	/// A file that should be looked at, first from the playlist on screen.
 	pub fn next_unchecked(&mut self) -> Option<String> {
 		let visible = self.visible;
 		let (before, rest) = self.lists.split_at_mut(visible);
@@ -356,7 +356,7 @@ impl Library {
 		}
 	}
 
-	/// Stores what `ffprobe` found out.
+	/// Stores what is known about a file now.
 	pub fn set_details(&mut self, details: &Entry) {
 		for list in &mut self.lists {
 			for item in &mut list.items {

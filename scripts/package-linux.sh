@@ -9,8 +9,8 @@
 #   cargo build --release --locked
 #   ./scripts/package-linux.sh
 #
-# The release workflow (.github/workflows/release.yml) runs this on Ubuntu. mpv, FFmpeg and
-# ffprobe go inside, because distributions ship different versions of them. glibc, the graphics
+# The release workflow (.github/workflows/release.yml) runs this on Ubuntu. mpv and
+# FFmpeg go inside, because distributions ship different versions of them. glibc, the graphics
 # drivers, ALSA, PipeWire and Wayland's own library come from the user's system.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -65,7 +65,6 @@ LIBJACK=$(ldconfig -p | awk '/libjack\.so\.0/ && !found { print $NF; found = 1 }
 "$TOOLS/linuxdeploy-$ARCH.AppImage" \
 	--appdir "$APPDIR" \
 	--executable target/release/videous \
-	--executable "$(command -v ffprobe)" \
 	--library "$LIBJACK" \
 	--desktop-file assets/videous.desktop \
 	--icon-file assets/videous.svg

@@ -24,7 +24,7 @@ env:
   # What Videous is built with. The same list as in release.yml.
   BUILD_PACKAGES: >-
     gcc pkg-config libasound2-dev libegl-dev libwayland-dev libmpv-dev libfontconfig-dev
-    libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
+    libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libavformat-dev libclang-dev
 
 jobs:
   lint:

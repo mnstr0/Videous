@@ -16,7 +16,7 @@ pub struct Item {
 	pub id: i64,
 	pub entry: Entry,
 	pub selected: bool,
-	/// Whether `ffprobe` has been asked about this file.
+	/// Whether this file has been looked at.
 	pub checked: bool,
 	/// The heading this row stands under, when the playlist is grouped.
 	pub heading: String,
