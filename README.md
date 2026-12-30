@@ -49,7 +49,7 @@ A local video player for Linux, written in Rust and QML, and modeled on KDE's [H
 
 ### Download
 
-Ready-made downloads for Linux (x86_64) are on the [Releases](https://github.com/mnstr0/videous/releases) page:
+Ready-made downloads for Linux (x86_64) are on the [Releases](https://github.com/mnstr0/Videous/releases) page:
 
 - **AppImage**: one file that brings its own Qt and mpv. Make it executable (`chmod +x`), then run it. It needs a distribution at least as new as Ubuntu 26.04.
 - **.deb**: for Ubuntu 26.04.
@@ -76,8 +76,8 @@ Other distributions need the same libraries with their development files, includ
 ### Build and run
 
 ```bash
-git clone https://github.com/mnstr0/videous.git
-cd videous
+git clone https://github.com/mnstr0/Videous.git
+cd Videous
 cargo build --release                    # builds target/release/videous
 cargo run --release                      # open the player
 cargo run --release -- film.mkv ~/Videos # open files and folders
