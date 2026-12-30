@@ -160,19 +160,20 @@ A damaged settings file is kept as `settings.json.bad`, so it can be recovered.
 | `src/ui/` | Buttons, menus and the other widgets, made with [GPUI](https://www.gpui.rs) |
 | `src/video/` | Shows mpv's picture on a Wayland surface below the window, also in HDR |
 | `assets/` | Icons, themes and license texts |
+| `xtask/` | The tool behind `cargo xtask licenses`, not part of the player |
 
 Each action, such as "Mute", has its name and default keys in `src/actions.rs`, and what it does in `src/state.rs` or `src/workspace.rs`. Before sending a change:
 
 ```bash
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 cargo build && scripts/smoke-test.sh   # opens a hidden window and plays a video
 ```
 
 GitHub runs the same checks on Ubuntu 26.04 for every pull request into `main` and every commit pushed to it (`.github/workflows/test.yml`).
 
-After changing dependencies, run `scripts/update-crate-licenses.py`. Merging a pull request that raises the version makes a release; see [docs/RELEASING.md](docs/RELEASING.md).
+After changing dependencies, run `cargo xtask licenses`. Merging a pull request that raises the version makes a release; see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Acknowledgements
 

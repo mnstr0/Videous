@@ -68,3 +68,7 @@ env_logger = "0.11"
 # Optimize GPUI even in debug builds, so the window moves smoothly.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Tools for working on Videous, started with `cargo xtask`. They aren't part of the player.
+[workspace]
+members = ["xtask"]

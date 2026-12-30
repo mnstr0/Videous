@@ -1602,7 +1602,7 @@ DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------
 
-core_maths (MIT), by Robert Bastian <me@robertbastian.dev
+core_maths (MIT), by Robert Bastian
   https://github.com/robertbastian/core_maths
 
 MIT License
@@ -5333,7 +5333,7 @@ DEALINGS IN THE SOFTWARE.
 
 ----------------------------------------------------------------------
 
-presser (MIT OR Apache-2.0), by Embark, Gray Olson <gray@grayolson.com
+presser (MIT OR Apache-2.0), by Embark, Gray Olson
   https://github.com/EmbarkStudios/presser
 
 Copyright (c) 2019 Embark Studios
@@ -7125,7 +7125,6 @@ SOFTWARE.
 ----------------------------------------------------------------------
 
 tiny-keccak (CC0-1.0), by debris
-  None
 
 Creative Commons Legal Code
 

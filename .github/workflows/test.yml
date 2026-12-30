@@ -59,12 +59,12 @@ jobs:
           restore-keys: lint-${{ runner.os }}-26.04-
 
       - name: Rust format
-        run: cargo fmt --check
+        run: cargo fmt --all --check
 
       # Each check runs even if an earlier one failed, so one run shows every problem.
       - name: Clippy
         if: ${{ !cancelled() }}
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Shell scripts
         if: ${{ !cancelled() }}
@@ -77,9 +77,9 @@ jobs:
       - name: License texts of the Rust crates
         if: ${{ !cancelled() }}
         run: |
-          scripts/update-crate-licenses.py
+          cargo xtask licenses
           git diff --exit-code --stat -- assets/licenses || {
-            echo "::error::Run scripts/update-crate-licenses.py and commit the result."
+            echo "::error::Run cargo xtask licenses and commit the result."
             exit 1
           }
 
@@ -120,7 +120,7 @@ jobs:
         run: cargo build --locked
 
       - name: Unit tests
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
       - name: Open the window and play a video
         run: scripts/smoke-test.sh

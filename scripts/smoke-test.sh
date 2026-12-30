@@ -10,7 +10,7 @@
 # It uses its own empty settings folder, so yours stay untouched. The logs and a
 # picture of the screen are left in target/smoke-test/.
 #
-# Needs sway, grim, wtype, dbus-run-session, ffmpeg and python3.
+# Needs sway, grim, wtype, dbus-run-session and ffmpeg.
 set -euo pipefail
 
 if [[ ${1:-} != --inside ]]; then
@@ -157,9 +157,9 @@ PID=
 ((STATUS == 0)) || fail "Videous ended with status $STATUS"
 
 # It continued from the old position, played on, and saved the new one.
-POSITION=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))[0]["position"])' "$HISTORY")
-python3 -I -c 'import sys; p, start = map(float, sys.argv[1:]); sys.exit(not start + 2 < p < start + 60)' \
-	"$POSITION" "$START" || fail "the saved position is $POSITION, after continuing from $START"
+POSITION=$(sed -n 's/.*"position": *\([0-9.]*\).*/\1/p' "$HISTORY")
+awk -v p="$POSITION" -v start="$START" 'BEGIN { exit !(start + 2 < p + 0 && p + 0 < start + 60) }' ||
+	fail "the saved position is $POSITION, after continuing from $START"
 
 # Some mistakes are only printed, and the window goes on without the video or a widget.
 if grep -E ' ERROR videous|panicked' "$LOG" >&2; then

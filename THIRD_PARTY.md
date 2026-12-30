@@ -89,4 +89,4 @@ own format.
 ## Rust libraries
 
 All libraries, among them GPUI by Zed Industries, and their licenses are in
-`assets/licenses/LICENSE-rust-crates`, written by `scripts/update-crate-licenses.py`.
+`assets/licenses/LICENSE-rust-crates`, written by `cargo xtask licenses`.

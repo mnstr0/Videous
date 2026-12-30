@@ -137,7 +137,7 @@ mod tests {
 		assert!(include_str!("../THIRD_PARTY.md").contains("## VLC"));
 	}
 
-	/// If this fails, run `scripts/update-crate-licenses.py`.
+	/// If this fails, run `cargo xtask licenses`.
 	#[test]
 	fn every_rust_library_we_chose_has_a_license_text() {
 		let texts = find("Other Rust libraries").map_or("", |notice| notice.license);
