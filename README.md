@@ -103,7 +103,7 @@ cargo run --release -- film.mkv ~/Videos # open files and folders
 
 - **The picture looks wrong:** set Settings → Playback → Hardware decoding to **Compatible**, or to **Off** to use the processor.
 - **HDR videos aren't shown in HDR:** turn on HDR for the screen in your desktop's settings. The status bar shows "→ SDR" while a video is being converted.
-- **Other apps are silent:** with exclusive output, only Videous can use the sound card while a file is open.
+- **Other apps are silent:** with exclusive output, only Videous can use the sound card while a file plays. Pause or stop it to let other apps use the card.
 
 ## Keyboard shortcuts
 

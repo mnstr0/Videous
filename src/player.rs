@@ -452,6 +452,11 @@ impl Player {
 			.command(&["seek", &seconds.to_string(), "absolute"]);
 	}
 
+	pub fn seek_exactly(&self, seconds: f64) {
+		self.mpv
+			.command(&["seek", &seconds.to_string(), "absolute+exact"]);
+	}
+
 	pub fn seek_by(&self, seconds: f64) {
 		self.mpv
 			.command(&["seek", &seconds.to_string(), "relative+exact"]);

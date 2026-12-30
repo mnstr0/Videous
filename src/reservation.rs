@@ -29,7 +29,8 @@ struct Owner {
 
 #[zbus::interface(name = "org.freedesktop.ReserveDevice1")]
 impl Owner {
-	/// Another program wants the card. The answer is no: it goes back when the file is closed.
+	/// Another program wants the card. The answer is no: it goes back when the file is paused or
+	/// closed.
 	#[allow(clippy::unused_self)]
 	fn request_release(&self, _priority: i32) -> bool {
 		false

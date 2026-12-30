@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Exclusive output: mpv plays straight to a sound card while a file is open, and PipeWire gets
-//! the card back afterwards.
+//! Exclusive output: mpv plays straight to a sound card while a file plays, and PipeWire gets
+//! the card back when the file is paused or closed, so that other apps can use it.
 //!
 //! A card can only be open once. So before it changes hands, mpv has to be off the old output,
 //! and `current-ao` says when it is. In between, mpv plays to its `null` output, which is silent,
@@ -28,6 +28,9 @@ const RETURN_TIME: Duration = Duration::from_millis(500);
 /// How long the card gets to start. It may refuse the sound, or be unplugged, and mpv is silent
 /// then.
 const START_TIME: Duration = Duration::from_millis(1500);
+/// How long a pause has to last before others get the card. It keeps the card from changing hands
+/// between two files, where mpv pauses for a moment.
+const PAUSE_TIME: Duration = Duration::from_millis(500);
 
 /// A card that is ours. The fields are dropped from the top: the volume goes back to where it
 /// was before others can use the card.
@@ -46,6 +49,8 @@ pub struct Exclusive {
 	pub opening: bool,
 	/// The card didn't work, so this file plays through the desktop.
 	refused: bool,
+	/// The file is paused, so others can use the card. mpv stays silent until it is ours again.
+	resting: bool,
 	/// The device that mpv was last told to use. Empty until the first time.
 	device: String,
 	/// Where the volume bar is while it moves the card's own volume.
@@ -56,6 +61,7 @@ pub struct Exclusive {
 	pub quality: Option<Quality>,
 	returning: Option<Task<()>>,
 	starting: Option<Task<()>>,
+	pausing: Option<Task<()>>,
 }
 
 impl Exclusive {
@@ -95,6 +101,11 @@ impl AppState {
 	fn set_card_level(&mut self, percent: f64) {
 		let exclusive = &mut self.exclusive;
 		let Some(held) = &exclusive.held else {
+			if exclusive.resting {
+				// The card gets this level when it is ours again.
+				exclusive.level = Some(percent);
+				exclusive.levels.insert(exclusive.choice.clone(), percent);
+			}
 			return;
 		};
 		let Some(volume) = &held.volume else {
@@ -110,6 +121,13 @@ impl AppState {
 	pub fn prepare_card(&mut self, cx: &mut Context<Self>) {
 		self.exclusive.refused = false;
 		self.exclusive.opening = !self.player.has_file();
+		self.wake_card(cx);
+	}
+
+	/// Call this right before mpv carries on after a pause, so that no sound is lost.
+	pub fn wake_card(&mut self, cx: &mut Context<Self>) {
+		self.exclusive.resting = false;
+		self.exclusive.pausing = None;
 		self.follow_card(cx);
 	}
 
@@ -122,6 +140,9 @@ impl AppState {
 		if self.player.has_file() {
 			self.exclusive.opening = false;
 		}
+		if !self.on_pause() {
+			self.exclusive.resting = false;
+		}
 		self.choose_card();
 		// Another round if the card is refused, because the desktop is wanted then.
 		for _ in 0..2 {
@@ -132,6 +153,12 @@ impl AppState {
 		}
 		self.look_at_card();
 		self.watch_start(cx);
+		self.watch_pause(cx);
+	}
+
+	/// Not true while the seek bar is dragged, although mpv is paused then.
+	fn on_pause(&self) -> bool {
+		self.player.has_file() && self.player.paused && !self.is_seeking()
 	}
 
 	fn choose_card(&mut self) {
@@ -151,13 +178,17 @@ impl AppState {
 		if self.exclusive.choice != choice {
 			choice.clone_into(&mut self.exclusive.choice);
 			self.exclusive.refused = false;
+			self.exclusive.level = None;
+			// Nobody has to give up the card before there is something to play.
+			self.exclusive.resting = !self.exclusive.choice.is_empty() && self.on_pause();
 		}
 	}
 
 	/// The card that should be ours now, or empty.
 	fn wanted_card(&self) -> &str {
 		let exclusive = &self.exclusive;
-		if !exclusive.refused && (self.player.has_file() || exclusive.opening) {
+		let unwanted = exclusive.refused || exclusive.resting;
+		if !unwanted && (self.player.has_file() || exclusive.opening) {
 			&exclusive.choice
 		} else {
 			""
@@ -171,7 +202,7 @@ impl AppState {
 				let device = held.card.mpv_device();
 				self.set_device(&device);
 			} else {
-				self.return_to_desktop(cx);
+				self.do_without_card(cx);
 			}
 			return Ok(());
 		}
@@ -194,7 +225,7 @@ impl AppState {
 		match card {
 			Some(card) => self.take_card(card),
 			None => {
-				self.return_to_desktop(cx);
+				self.do_without_card(cx);
 				Ok(())
 			}
 		}
@@ -204,6 +235,23 @@ impl AppState {
 		if self.exclusive.device != device {
 			device.clone_into(&mut self.exclusive.device);
 			self.player.set_device(device);
+			let player = &self.player;
+			let music = player.has_sound() && !player.has_moving_picture();
+			if music && self.on_pause() && !player.at_end {
+				// Without a video to follow, mpv would skip what the old output still had to play.
+				player.seek_exactly(player.position);
+			}
+		}
+	}
+
+	fn do_without_card(&mut self, cx: &mut Context<Self>) {
+		if self.exclusive.resting {
+			// From here the card can be taken at once.
+			self.exclusive.returning = None;
+			self.set_device(SILENT);
+		} else {
+			self.exclusive.level = None;
+			self.return_to_desktop(cx);
 		}
 	}
 
@@ -225,6 +273,7 @@ impl AppState {
 		let reservation = Reservation::take(card.index, &card.name)?;
 		card.wait_until_closed()?;
 		self.exclusive.returning = None;
+		self.exclusive.level = None;
 		let device = card.mpv_device();
 		let selector = card.selector();
 		let volume = card.open_volume();
@@ -255,7 +304,9 @@ impl AppState {
 	fn let_go(&mut self) {
 		if self.exclusive.held.take().is_some() {
 			log::debug!("the sound card goes back to the desktop");
-			self.exclusive.level = None;
+			if !self.exclusive.resting {
+				self.exclusive.level = None;
+			}
 			self.player.rest_of_volume = None;
 			self.player.follow_settings(&self.settings);
 		}
@@ -308,6 +359,22 @@ impl AppState {
 						state.follow_card(cx);
 						cx.notify();
 					}
+				});
+			}));
+		}
+	}
+
+	/// Lets others use the card once a pause has lasted a moment.
+	fn watch_pause(&mut self, cx: &mut Context<Self>) {
+		if self.exclusive.held.is_none() || self.exclusive.resting || !self.on_pause() {
+			self.exclusive.pausing = None;
+		} else if self.exclusive.pausing.is_none() {
+			self.exclusive.pausing = Some(cx.spawn(async move |this, cx| {
+				cx.background_executor().timer(PAUSE_TIME).await;
+				let _ = this.update(cx, |state, cx| {
+					state.exclusive.resting = true;
+					state.follow_card(cx);
+					cx.notify();
 				});
 			}));
 		}

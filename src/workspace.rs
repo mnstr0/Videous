@@ -176,9 +176,9 @@ impl Workspace {
 				this.follow_state(window, cx);
 			}),
 			cx.subscribe(&seek, |this, _, event, cx| {
-				this.state.update(cx, |state, _| match event {
+				this.state.update(cx, |state, cx| match event {
 					SliderEvent::Change(fraction) => state.seek(*fraction),
-					SliderEvent::Release(fraction) => state.finish_seeking(*fraction),
+					SliderEvent::Release(fraction) => state.finish_seeking(*fraction, cx),
 				});
 			}),
 			cx.subscribe(&volume, |this, _, event, cx| {
@@ -198,7 +198,8 @@ impl Workspace {
 			}),
 			cx.observe_window_visibility(window, |this, visibility, _, cx| {
 				let hidden = !visibility.is_visible();
-				this.state.update(cx, |state, _| state.set_hidden(hidden));
+				this.state
+					.update(cx, |state, cx| state.set_hidden(hidden, cx));
 			}),
 		];
 		let mut workspace = Self {

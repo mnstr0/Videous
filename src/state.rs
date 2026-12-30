@@ -547,6 +547,9 @@ impl AppState {
 
 	fn play_pause(&mut self, cx: &mut Context<Self>) {
 		if self.player.has_file() {
+			if self.player.paused {
+				self.wake_card(cx);
+			}
 			self.player.play_pause();
 		} else if self.library.active_list().playing_item().is_some() {
 			self.play_marked(cx);
@@ -575,11 +578,18 @@ impl AppState {
 	}
 
 	/// The seek bar was let go, or the mouse wheel turned over it.
-	pub fn finish_seeking(&mut self, fraction: f32) {
+	pub fn finish_seeking(&mut self, fraction: f32, cx: &mut Context<Self>) {
 		match self.seeking.take() {
-			Some(was_paused) => self.player.set_paused(was_paused),
+			Some(true) => self.follow_card(cx),
+			Some(false) => self.resume(cx),
 			None => self.jump_to(fraction),
 		}
+	}
+
+	/// Carries on after a pause.
+	fn resume(&mut self, cx: &mut Context<Self>) {
+		self.wake_card(cx);
+		self.player.set_paused(false);
 	}
 
 	fn jump_to(&mut self, fraction: f32) {
@@ -598,12 +608,12 @@ impl AppState {
 
 	/// Pauses while the window is hidden, if the user wants that, and carries on when it is
 	/// back.
-	pub fn set_hidden(&mut self, hidden: bool) {
+	pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
 		if hidden && self.player.playing() && self.settings.pause_when_hidden {
 			self.paused_by_hiding = true;
 			self.player.set_paused(true);
 		} else if !hidden && std::mem::take(&mut self.paused_by_hiding) {
-			self.player.set_paused(false);
+			self.resume(cx);
 		}
 	}
 
