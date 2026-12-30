@@ -57,7 +57,7 @@ pub struct Settings {
 	/// `left` or `right`. The Now Playing panel is on the other side.
 	pub playlist_side: String,
 	pub playlist_width: i32,
-	/// In full screen, show the playlist when the mouse is at its edge.
+	/// In full screen, show the playlist or Now Playing when the mouse is at its edge.
 	pub playlist_on_hover: bool,
 	/// What happens when a file ends: `off` plays on to the last file, `all`
 	/// starts over after it, `one` repeats the file, `stop` stops at once.

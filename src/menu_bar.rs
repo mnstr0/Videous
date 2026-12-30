@@ -110,6 +110,9 @@ pub struct MenuBar {
 	open: Option<OpenMenu>,
 	/// How wide the titles are together, for the title bar.
 	width: Rc<Cell<Pixels>>,
+	/// Whether the playlist and Now Playing are on screen, which the settings don't say in full
+	/// screen. The workspace keeps this up to date.
+	pub panels_shown: (bool, bool),
 }
 
 impl MenuBar {
@@ -124,6 +127,7 @@ impl MenuBar {
 			focus,
 			open: None,
 			width: Rc::default(),
+			panels_shown: (false, false),
 		}
 	}
 
@@ -293,8 +297,8 @@ impl MenuBar {
 			}
 			Kind::View => vec![
 				vec![
-					item("playlist").checked(state.settings.show_playlist),
-					item("nowPlaying").checked(state.settings.show_now_playing),
+					item("playlist").checked(self.panels_shown.0),
+					item("nowPlaying").checked(self.panels_shown.1),
 				],
 				items(&["toggleFullscreen", "selectTheme"]),
 			],

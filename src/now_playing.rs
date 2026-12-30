@@ -35,6 +35,11 @@ impl NowPlaying {
 			scrollbar_dragging: Rc::default(),
 		}
 	}
+
+	/// Whether the scroll bar is being dragged.
+	pub fn is_scrolling(&self) -> bool {
+		self.scrollbar_dragging.get()
+	}
 }
 
 /// Labels and values. What isn't known is left out.

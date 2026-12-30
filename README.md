@@ -43,7 +43,7 @@ A local video player for Linux, written in Rust and modeled on KDE's [Haruna](ht
 - **Color themes:** One Dark by default, with One Light, Catppuccin, Dracula, Nightfox and Tokyo Night built in
 - An optional retro look with square corners, pixel icons and fixed-width text, in one color on black or in a theme's colors. Switch it on in Settings → Appearance
 - A Now Playing panel with the details of the file
-- Full screen shows only the video; the bars and the playlist slide in at the edges
+- Full screen shows only the video; the bars, the playlist and Now Playing slide in at the edges
 - Every shortcut can be changed, and each mouse button and scroll direction can run any action
 
 ## Getting started

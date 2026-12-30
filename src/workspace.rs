@@ -43,7 +43,7 @@ const REST: Duration = Duration::from_secs(2);
 /// In full screen, the bars appear when the mouse is this close to the edge.
 const TOP_EDGE: f32 = 72.0;
 const BOTTOM_EDGE: f32 = 120.0;
-/// The same for the playlist.
+/// The same for the panels at the sides.
 const SIDE_EDGE: f32 = 10.0;
 const NARROWEST_PLAYLIST: f32 = 180.0;
 /// The largest part of the window that the playlist takes.
@@ -83,6 +83,36 @@ struct OpenMenu {
 /// What the mouse holds while it changes the width of the playlist.
 struct PlaylistEdge;
 
+/// Whether a panel at the side lies over the full screen video, and why.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct OverVideo {
+	/// The mouse is there.
+	near: bool,
+	/// It was opened with its key or button.
+	pinned: bool,
+}
+
+impl OverVideo {
+	fn shown(self) -> bool {
+		self.near || self.pinned
+	}
+
+	/// Opened or closed with the key or button.
+	fn pin(show: bool) -> Self {
+		Self {
+			near: false,
+			pinned: show,
+		}
+	}
+
+	/// `depth` is how far the mouse is from the panel's side of the screen. The panel stays while
+	/// the mouse is over it, or `busy` with something that was started there.
+	fn follow_mouse(&mut self, depth: Pixels, width: Pixels, on_hover: bool, busy: bool) {
+		let reach = if self.near { width } else { px(SIDE_EDGE) };
+		self.near = (on_hover && depth < reach) || (self.near && busy);
+	}
+}
+
 pub struct Workspace {
 	state: Entity<AppState>,
 	focus: FocusHandle,
@@ -100,10 +130,9 @@ pub struct Workspace {
 	bottom_shown: bool,
 	playlist: Entity<PlaylistPanel>,
 	now_playing: Entity<NowPlaying>,
-	/// Whether the playlist slides over the full screen video because the mouse is there.
-	playlist_near: bool,
-	/// Whether it was opened there with its key.
-	playlist_pinned: bool,
+	/// Which panels lie over the full screen video.
+	playlist_over: OverVideo,
+	now_playing_over: OverVideo,
 	/// Files from another program that are over the window.
 	dragged_files: Option<ExternalPaths>,
 	mouse: Point<Pixels>,
@@ -171,8 +200,8 @@ impl Workspace {
 			bottom_shown: false,
 			playlist,
 			now_playing,
-			playlist_near: false,
-			playlist_pinned: false,
+			playlist_over: OverVideo::default(),
+			now_playing_over: OverVideo::default(),
 			dragged_files: None,
 			mouse: Point::default(),
 			rest: None,
@@ -251,12 +280,7 @@ impl Workspace {
 			}),
 			"savePlaylist" => self.ask_where_to_save(cx),
 			"playlist" => self.toggle_playlist(window, cx),
-			"nowPlaying" => self.state.update(cx, |state, cx| {
-				state.change_settings(
-					|settings| settings.show_now_playing = !settings.show_now_playing,
-					cx,
-				);
-			}),
+			"nowPlaying" => self.toggle_now_playing(window, cx),
 			"addSubtitle" => {
 				if self.state.read(cx).player.has_file() {
 					self.ask_for_files("Add", false, cx, |state, paths, _| {
@@ -328,11 +352,11 @@ impl Workspace {
 		.detach();
 	}
 
-	// The playlist
+	// The panels at the sides
 
 	fn playlist_is_shown(&self, window: &Window, cx: &App) -> bool {
 		if window.is_fullscreen() {
-			self.playlist_pinned || self.playlist_near
+			self.playlist_over.shown()
 		} else {
 			self.state.read(cx).settings.show_playlist
 		}
@@ -342,8 +366,7 @@ impl Workspace {
 	fn toggle_playlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
 		let show = !self.playlist_is_shown(window, cx);
 		if window.is_fullscreen() {
-			self.playlist_pinned = show;
-			self.playlist_near = false;
+			self.playlist_over = OverVideo::pin(show);
 		} else {
 			self.state.update(cx, |state, cx| {
 				state.change_settings(|settings| settings.show_playlist = show, cx);
@@ -352,6 +375,26 @@ impl Workspace {
 		if show {
 			let playlist = self.playlist.clone();
 			playlist.update(cx, |playlist, cx| playlist.focus_list(window, cx));
+		}
+		cx.notify();
+	}
+
+	fn now_playing_is_shown(&self, window: &Window, cx: &App) -> bool {
+		if window.is_fullscreen() {
+			self.now_playing_over.shown()
+		} else {
+			self.state.read(cx).settings.show_now_playing
+		}
+	}
+
+	fn toggle_now_playing(&mut self, window: &Window, cx: &mut Context<Self>) {
+		let show = !self.now_playing_is_shown(window, cx);
+		if window.is_fullscreen() {
+			self.now_playing_over = OverVideo::pin(show);
+		} else {
+			self.state.update(cx, |state, cx| {
+				state.change_settings(|settings| settings.show_now_playing = show, cx);
+			});
 		}
 		cx.notify();
 	}
@@ -420,11 +463,11 @@ impl Workspace {
 	}
 
 	/// The panel at the side where the playlist isn't.
-	fn render_now_playing(&self, content: Pixels, cx: &App) -> Div {
+	fn render_now_playing(&self, width: Pixels, cx: &App) -> Div {
 		let on_right = self.state.read(cx).settings.playlist_side == "left";
 		div()
 			.flex_none()
-			.w(px(NOW_PLAYING_WIDTH).min(content * WIDEST_PLAYLIST))
+			.w(width)
 			.h_full()
 			.border_color(cx.theme().border)
 			.map(|panel| {
@@ -472,12 +515,15 @@ impl Workspace {
 		let height = f32::from(window.viewport_size().height);
 		let y = f32::from(event.position.y);
 		self.show_bars(y < TOP_EDGE, y > height - BOTTOM_EDGE, cx);
-		self.show_playlist_at_edge(event.position.x, window, cx);
+		self.show_panels_at_edges(event.position.x, window, cx);
 		self.rest = Some(cx.spawn(async move |this, cx| {
 			cx.background_executor().timer(REST).await;
 			let _ = this.update(cx, |this, cx| {
 				let busy = this.menu.is_some() || this.overlay.read(cx).has_dialog();
-				let covered = this.top_shown || this.bottom_shown || this.playlist_near;
+				let covered = this.top_shown
+					|| this.bottom_shown
+					|| this.playlist_over.near
+					|| this.now_playing_over.near;
 				if !covered && !busy {
 					pointer::hide_until_moved(cx);
 				}
@@ -496,24 +542,29 @@ impl Workspace {
 		}
 	}
 
-	/// In full screen, the playlist stays while the mouse is over it.
-	fn show_playlist_at_edge(&mut self, x: Pixels, window: &Window, cx: &mut Context<Self>) {
+	/// In full screen, a panel shows when the mouse touches its side.
+	fn show_panels_at_edges(&mut self, x: Pixels, window: &Window, cx: &mut Context<Self>) {
 		let settings = &self.state.read(cx).settings;
+		let on_hover = settings.playlist_on_hover;
 		let width = window.viewport_size().width;
-		let depth = if settings.playlist_side == "left" {
-			x
+		let (playlist_depth, now_playing_depth) = if settings.playlist_side == "left" {
+			(x, width - x)
 		} else {
-			width - x
+			(width - x, x)
 		};
-		let reach = if self.playlist_near {
-			self.playlist_width(width, cx)
-		} else {
-			px(SIDE_EDGE)
-		};
-		let is_busy = self.playlist.read(cx).is_busy(window, cx) || cx.has_active_drag();
-		let near = (settings.playlist_on_hover && depth < reach) || (self.playlist_near && is_busy);
-		if near != self.playlist_near {
-			self.playlist_near = near;
+		let before = (self.playlist_over, self.now_playing_over);
+		let busy = self.playlist.read(cx).is_busy(window, cx) || cx.has_active_drag();
+		let playlist_width = self.playlist_width(width, cx);
+		self.playlist_over
+			.follow_mouse(playlist_depth, playlist_width, on_hover, busy);
+		let busy = self.now_playing.read(cx).is_scrolling();
+		self.now_playing_over.follow_mouse(
+			now_playing_depth,
+			now_playing_width(width),
+			on_hover,
+			busy,
+		);
+		if before != (self.playlist_over, self.now_playing_over) {
 			cx.notify();
 		}
 	}
@@ -971,7 +1022,7 @@ impl Workspace {
 		let (name, shown) = if (settings.playlist_side == "left") == left {
 			("playlist", self.playlist_is_shown(window, cx))
 		} else {
-			("nowPlaying", settings.show_now_playing)
+			("nowPlaying", self.now_playing_is_shown(window, cx))
 		};
 		let icon = match (left, shown) {
 			(true, true) => IconName::PanelLeftClose,
@@ -1136,6 +1187,10 @@ impl Workspace {
 	}
 }
 
+fn now_playing_width(content: Pixels) -> Pixels {
+	px(NOW_PLAYING_WIDTH).min(content * WIDEST_PLAYLIST)
+}
+
 /// Nothing at all, but it keeps the video in the same place.
 fn video_hole(state: Entity<AppState>) -> impl IntoElement {
 	canvas(
@@ -1229,7 +1284,8 @@ impl Render for Workspace {
 		let fullscreen = window.is_fullscreen();
 		if !fullscreen {
 			(self.top_shown, self.bottom_shown) = (false, false);
-			(self.playlist_near, self.playlist_pinned) = (false, false);
+			self.playlist_over = OverVideo::default();
+			self.now_playing_over = OverVideo::default();
 		}
 		let (top, bottom) = (
 			// F10 also opens the menus in full screen.
@@ -1238,6 +1294,10 @@ impl Render for Workspace {
 		);
 		let show_toolbar = self.state.read(cx).settings.show_toolbar;
 		let show_playlist = self.playlist_is_shown(window, cx);
+		let show_now_playing = self.now_playing_is_shown(window, cx);
+		self.menu_bar.update(cx, |menus, _| {
+			menus.panels_shown = (show_playlist, show_now_playing);
+		});
 		if !show_playlist && self.playlist.read(cx).has_focus(window, cx) {
 			window.focus(&self.focus, cx);
 		}
@@ -1278,9 +1338,8 @@ impl Render for Workspace {
 		let playlist = show_playlist.then(|| self.render_playlist(width, cx));
 		let settings = &self.state.read(cx).settings;
 		let on_left = settings.playlist_side == "left";
-		// Full screen gives the video everything.
-		let now_playing = (settings.show_now_playing && !fullscreen)
-			.then(|| self.render_now_playing(window_width, cx));
+		let now_playing =
+			show_now_playing.then(|| self.render_now_playing(now_playing_width(window_width), cx));
 
 		let content = v_flex()
 			.id("workspace")
@@ -1305,24 +1364,21 @@ impl Render for Workspace {
 			} else {
 				0.0
 			};
-			let playlist = playlist.map(|panel| {
-				div()
-					.absolute()
-					.top(px(above))
-					.bottom(px(below))
-					.map(|side| {
-						if on_left {
-							side.left_0()
-						} else {
-							side.right_0()
-						}
-					})
-					.occlude()
-					.child(panel)
-			});
+			let at_side = |panel: Option<Div>, left: bool| {
+				panel.map(|panel| {
+					div()
+						.absolute()
+						.top(px(above))
+						.bottom(px(below))
+						.map(|side| if left { side.left_0() } else { side.right_0() })
+						.occlude()
+						.child(panel)
+				})
+			};
 			content
 				.child(video)
-				.children(playlist)
+				.children(at_side(playlist, on_left))
+				.children(at_side(now_playing, !on_left))
 				.child(over(top_bars).top_0())
 				.child(over(bottom_bars).bottom_0())
 		} else {
@@ -1384,6 +1440,27 @@ mod tests {
 		] {
 			assert!(known.contains(&format!("{}WheelUp", held_name(held)).as_str()));
 		}
+	}
+
+	#[test]
+	fn a_panel_stays_while_the_mouse_is_over_it() {
+		let mut panel = OverVideo::default();
+		let mut shown_at = |depth: f32, on_hover, busy| {
+			panel.follow_mouse(px(depth), px(260.0), on_hover, busy);
+			panel.shown()
+		};
+		assert!(!shown_at(100.0, true, false));
+		assert!(shown_at(5.0, true, false));
+		assert!(shown_at(100.0, true, false));
+		assert!(shown_at(300.0, true, true));
+		assert!(!shown_at(300.0, true, false));
+		assert!(!shown_at(5.0, false, false));
+
+		// Opened with its key, it stays wherever the mouse goes.
+		let mut panel = OverVideo::pin(true);
+		panel.follow_mouse(px(900.0), px(260.0), true, false);
+		assert!(panel.shown());
+		assert!(!OverVideo::pin(false).shown());
 	}
 
 	#[test]

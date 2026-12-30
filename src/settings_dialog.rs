@@ -877,10 +877,10 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 		)
 		.group(
 			SettingGroup::new()
-				.title("Panel")
+				.title("Panels")
 				.item(choice(
 					ctx,
-					"Side",
+					"Playlist side",
 					&[("left", "Left"), ("right", "Right")],
 					|settings| &settings.playlist_side,
 					|settings, value| settings.playlist_side = value,
@@ -892,7 +892,9 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 						|settings| settings.playlist_on_hover,
 						|settings, on| settings.playlist_on_hover = on,
 					)
-					.description("It shows when the mouse touches that side."),
+					.description(
+						"The playlist and Now Playing show when the mouse touches their side.",
+					),
 				),
 		)
 }
