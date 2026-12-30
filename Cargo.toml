@@ -55,6 +55,8 @@ zbus = { version = "5", default-features = false, features = ["async-io"] }
 # Ends the program properly on Ctrl+C and at logout.
 ctrlc = { version = "3", features = ["termination"] }
 # System calls that the Rust standard library does not offer.
+rustix = { version = "1", features = ["event", "fs"] }
+# Sets how the C libraries write numbers, which mpv depends on.
 libc = "0.2"
 # Turn the settings into JSON text and back, and read the theme files.
 serde = { version = "1", features = ["derive"] }

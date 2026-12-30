@@ -6,25 +6,28 @@
 //! another computer makes on a network drive.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::mem::MaybeUninit;
+use std::os::fd::OwnedFd;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use rustix::event::{PollFd, PollFlags};
+use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+use rustix::io::Errno;
 
 /// Something was added, removed or renamed, or the folder itself was. Writing into a file that
 /// is there already doesn't count.
-const CHANGES: u32 = libc::IN_CREATE
-	| libc::IN_DELETE
-	| libc::IN_MOVED_FROM
-	| libc::IN_MOVED_TO
-	| libc::IN_DELETE_SELF
-	| libc::IN_MOVE_SELF
-	| libc::IN_ATTRIB
-	| libc::IN_ONLYDIR;
+const CHANGES: WatchFlags = WatchFlags::CREATE
+	.union(WatchFlags::DELETE)
+	.union(WatchFlags::MOVED_FROM)
+	.union(WatchFlags::MOVED_TO)
+	.union(WatchFlags::DELETE_SELF)
+	.union(WatchFlags::MOVE_SELF)
+	.union(WatchFlags::ATTRIB)
+	.union(WatchFlags::ONLYDIR);
 
 /// The kinds of disks that other computers may change, by their numbers in Linux: NFS, the
 /// three of SMB, FUSE (such as sshfs), 9P, Ceph and AFS.
@@ -72,14 +75,9 @@ impl Shared {
 impl FolderWatch {
 	/// Starts a thread that sleeps until the system reports something.
 	pub fn new() -> io::Result<(Self, UnboundedReceiver<Change>)> {
-		// SAFETY: it takes no pointers.
-		let inotify = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
-		if inotify < 0 {
-			return Err(io::Error::last_os_error());
-		}
+		let inotify = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
 		let shared = Arc::new(Shared {
-			// SAFETY: it was just opened, and nothing else has it.
-			inotify: unsafe { OwnedFd::from_raw_fd(inotify) },
+			inotify,
 			watches: Mutex::default(),
 		});
 		let mounts = File::open("/proc/self/mountinfo")?;
@@ -98,16 +96,13 @@ impl FolderWatch {
 		let Some(place) = Path::new(folder).ancestors().find(|place| place.is_dir()) else {
 			return false;
 		};
-		let Ok(path) = CString::new(place.as_os_str().as_encoded_bytes()) else {
-			return false;
+		let watch = match inotify::add_watch(&self.0.inotify, place, CHANGES) {
+			Ok(watch) => watch,
+			Err(error) => {
+				log::warn!("cannot watch {folder}: {error}");
+				return false;
+			}
 		};
-		// SAFETY: the path ends with a zero and lives until the call is over.
-		let watch =
-			unsafe { libc::inotify_add_watch(self.0.inotify.as_raw_fd(), path.as_ptr(), CHANGES) };
-		if watch < 0 {
-			log::warn!("cannot watch {folder}: {}", io::Error::last_os_error());
-			return false;
-		}
 		let mut watches = self.0.watches();
 		watches
 			.folders
@@ -119,7 +114,7 @@ impl FolderWatch {
 			self.forget(&mut watches, before, folder);
 		}
 		drop(watches);
-		!is_remote(&path)
+		!is_remote(place)
 	}
 
 	/// Stops watching all other folders. The list must be sorted.
@@ -142,53 +137,42 @@ impl FolderWatch {
 		folders.remove(folder);
 		if folders.is_empty() {
 			watches.folders.remove(&watch);
-			// SAFETY: it takes no pointers. The watch may be gone already, which is fine.
-			unsafe { libc::inotify_rm_watch(self.0.inotify.as_raw_fd(), watch) };
+			// The watch may be gone already, which is fine.
+			let _ = inotify::remove_watch(&self.0.inotify, watch);
 		}
 	}
 }
 
-fn is_remote(path: &CString) -> bool {
-	// SAFETY: zeros are valid for this plain C struct.
-	let mut facts: libc::statfs = unsafe { std::mem::zeroed() };
-	// SAFETY: the path ends with a zero, and both live until the call is over.
-	let result = unsafe { libc::statfs(path.as_ptr(), &raw mut facts) };
+fn is_remote(path: &Path) -> bool {
 	// The numbers have 32 bits, whatever the type of the field.
-	result != 0 || REMOTE.contains(&(facts.f_type as u32))
+	rustix::fs::statfs(path).map_or(true, |facts| REMOTE.contains(&(facts.f_type as u32)))
 }
 
 fn listen(shared: &Shared, mounts: &File, sender: &UnboundedSender<Change>) {
-	let wait_for = |fd: i32, events| libc::pollfd {
-		fd,
-		events,
-		revents: 0,
-	};
 	loop {
 		let mut sources = [
-			wait_for(shared.inotify.as_raw_fd(), libc::POLLIN),
+			PollFd::new(&shared.inotify, PollFlags::IN),
 			// This is how the system says that the list of disks has changed.
-			wait_for(mounts.as_raw_fd(), libc::POLLPRI),
+			PollFd::new(mounts, PollFlags::PRI),
 		];
-		// SAFETY: the pointer and length are those of the array.
-		let result = unsafe { libc::poll(sources.as_mut_ptr(), 2, -1) };
-		if result < 0 {
-			let error = io::Error::last_os_error();
-			if error.kind() == io::ErrorKind::Interrupted {
-				continue;
+		match rustix::event::poll(&mut sources, None) {
+			Ok(_) => {}
+			Err(Errno::INTR) => continue,
+			Err(error) => {
+				log::error!("changes in the library are no longer noticed: {error}");
+				return;
 			}
-			log::error!("changes in the library are no longer noticed: {error}");
-			return;
 		}
 		let mut changes = HashSet::new();
-		let mut anything = sources[1].revents != 0;
-		if sources[0].revents != 0 {
+		let mut anything = !sources[1].revents().is_empty();
+		if !sources[0].revents().is_empty() {
 			for (watch, kind) in read_events(&shared.inotify) {
-				if kind & libc::IN_Q_OVERFLOW != 0 {
+				if kind.contains(ReadFlags::QUEUE_OVERFLOW) {
 					anything = true;
 				}
 				let mut watches = shared.watches();
 				// The system has ended this watch, because the folder is gone.
-				let folders = if kind & libc::IN_IGNORED != 0 {
+				let folders = if kind.contains(ReadFlags::IGNORED) {
 					watches.folders.remove(&watch)
 				} else {
 					watches.folders.get(&watch).cloned()
@@ -206,25 +190,16 @@ fn listen(shared: &Shared, mounts: &File, sender: &UnboundedSender<Change>) {
 }
 
 /// What has been reported: the watch and the kind of each change.
-fn read_events(inotify: &OwnedFd) -> Vec<(i32, u32)> {
-	const HEAD: usize = size_of::<libc::inotify_event>();
-	let mut buffer = [0_u8; 16 * 1024];
-	// SAFETY: the pointer and length are those of the buffer.
-	let length = unsafe {
-		libc::read(
-			inotify.as_raw_fd(),
-			buffer.as_mut_ptr().cast(),
-			buffer.len(),
-		)
-	};
-	let mut rest = &buffer[..usize::try_from(length).unwrap_or(0)];
+fn read_events(inotify: &OwnedFd) -> Vec<(i32, ReadFlags)> {
+	let mut buffer = [MaybeUninit::uninit(); 16 * 1024];
+	let mut reader = inotify::Reader::new(inotify, &mut buffer);
 	let mut events = Vec::new();
-	while rest.len() >= HEAD {
-		// SAFETY: there are enough bytes, and any bytes make a valid event.
-		let event: libc::inotify_event = unsafe { std::ptr::read_unaligned(rest.as_ptr().cast()) };
-		events.push((event.wd, event.mask));
-		// The name of the file follows.
-		rest = rest.get(HEAD + event.len as usize..).unwrap_or_default();
+	while let Ok(event) = reader.next() {
+		events.push((event.wd(), event.events()));
+		// One read is enough. If there is more, the system says so again.
+		if reader.is_buffer_empty() {
+			break;
+		}
 	}
 	events
 }

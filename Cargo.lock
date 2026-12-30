@@ -5489,6 +5489,7 @@ dependencies = [
  "libc",
  "log",
  "raw-window-handle",
+ "rustix",
  "serde",
  "serde_json",
  "wayland-client",

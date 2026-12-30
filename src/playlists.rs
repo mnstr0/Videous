@@ -3,12 +3,13 @@
 //! What the window does with the playlists: adding, playing and removing files, and finding out
 //! how long they are. The playlists themselves are in `library.rs`.
 
-use std::ffi::CString;
 use std::fs::File;
 use std::io;
 use std::path::Path;
 
 use gpui::{AppContext, Context};
+use rustix::fs::{CWD, RenameFlags, renameat_with};
+use rustix::io::Errno;
 
 use crate::library::{read_rules, write_rules};
 use crate::media::{self, Entry};
@@ -52,24 +53,10 @@ pub fn file_name(path: &str) -> &str {
 /// Gives a file another name. Unlike `std::fs::rename`, it never replaces a file that is there
 /// already.
 fn rename_on_disk(old: &str, new: &str) -> io::Result<()> {
-	let (from, to) = (CString::new(old)?, CString::new(new)?);
-	// SAFETY: both are texts that end with a zero, and live until the call is over.
-	let result = unsafe {
-		libc::renameat2(
-			libc::AT_FDCWD,
-			from.as_ptr(),
-			libc::AT_FDCWD,
-			to.as_ptr(),
-			libc::RENAME_NOREPLACE,
-		)
-	};
-	if result == 0 {
-		return Ok(());
-	}
-	let error = io::Error::last_os_error();
-	// Some disks, such as network ones, can't promise it, so look first.
-	if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOSYS)) {
-		return Err(error);
+	match renameat_with(CWD, old, CWD, new, RenameFlags::NOREPLACE) {
+		// Some disks, such as network ones, can't promise it, so look first.
+		Err(Errno::INVAL | Errno::NOSYS) => {}
+		result => return result.map_err(Into::into),
 	}
 	if Path::new(new).symlink_metadata().is_ok() {
 		return Err(io::ErrorKind::AlreadyExists.into());

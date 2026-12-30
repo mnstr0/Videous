@@ -17,7 +17,7 @@ pub mod mpv;
 pub mod preview;
 
 use std::ffi::c_void;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -27,6 +27,7 @@ use desktop::{HdrFormat, Layer, Place, Screen};
 use egl::{Depth, EglSurface, Graphics, Offscreen};
 use mpv::{Mpv, ffi};
 use preview::Preview;
+use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
 
 /// What the video thread reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,38 +67,24 @@ struct Waker(Arc<OwnedFd>);
 
 impl Waker {
 	fn new() -> Result<Self, String> {
-		// SAFETY: a plain system call. The new file belongs to nobody else.
-		unsafe {
-			let file = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
-			if file < 0 {
-				return Err(std::io::Error::last_os_error().to_string());
-			}
-			Ok(Self(Arc::new(OwnedFd::from_raw_fd(file))))
-		}
+		eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
+			.map(|file| Self(Arc::new(file)))
+			.map_err(|error| error.to_string())
 	}
 
 	fn wake(&self) {
-		let one = 1_u64;
-		// SAFETY: writes 8 bytes from `one`. It can only fail when the thread is due to wake up
-		// anyway.
-		unsafe { libc::write(self.0.as_raw_fd(), (&raw const one).cast(), 8) };
+		// It can only fail when the thread is due to wake up anyway.
+		let _ = rustix::io::write(&self.0, &1_u64.to_ne_bytes());
 	}
 
 	/// Sleeps until somebody calls `wake`.
 	fn wait(&self) {
-		let mut file = libc::pollfd {
-			fd: self.0.as_raw_fd(),
-			events: libc::POLLIN,
-			revents: 0,
-		};
-		// SAFETY: a list of one open file.
-		unsafe { libc::poll(&mut file, 1, -1) };
+		let _ = poll(&mut [PollFd::new(&self.0, PollFlags::IN)], None);
 	}
 
 	fn clear(&self) {
-		let mut count = 0_u64;
-		// SAFETY: reads 8 bytes into `count`, without waiting.
-		unsafe { libc::read(self.0.as_raw_fd(), (&raw mut count).cast(), 8) };
+		// Doesn't wait. It fails if nobody has called `wake`, which is fine.
+		let _ = rustix::io::read(&self.0, &mut [0_u8; 8]);
 	}
 }
 
@@ -363,21 +350,17 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 		let Some(reading) = self.screen.connection.prepare_read() else {
 			return Ok(());
 		};
+		let socket = self.screen.socket();
 		let mut files = [
-			self.screen.socket().as_raw_fd(),
-			self.mailbox.waker.0.as_raw_fd(),
-		]
-		.map(|fd| libc::pollfd {
-			fd,
-			events: libc::POLLIN,
-			revents: 0,
-		});
-		// SAFETY: a list of two open files.
-		unsafe { libc::poll(files.as_mut_ptr(), 2, -1) };
-		if files[0].revents & (libc::POLLERR | libc::POLLHUP) != 0 {
+			PollFd::new(&socket, PollFlags::IN),
+			PollFd::new(&self.mailbox.waker.0, PollFlags::IN),
+		];
+		let _ = poll(&mut files, None);
+		let news = files[0].revents();
+		if news.intersects(PollFlags::ERR | PollFlags::HUP) {
 			return Err("The connection to the desktop was lost".to_owned());
 		}
-		if files[0].revents != 0 {
+		if !news.is_empty() {
 			// The window's thread may have been faster, which is fine.
 			let _ = reading.read();
 		}
