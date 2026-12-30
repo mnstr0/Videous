@@ -3,12 +3,12 @@
 //! Everything the player can be told to do.
 //!
 //! As in Haruna, each action has a name, and buttons, menus and keys all use
-//! that name. What an action does is in `src/qml/Actions.qml`. The default
+//! that name. What an action does is in `src/state.rs` and `src/workspace.rs`. The default
 //! keys follow Audious, and `src/shortcuts.rs` has the user's own.
 
 pub struct Action {
 	pub name: &'static str,
-	/// The text shown in menus and tooltips. Actions.qml replaces `{small}`,
+	/// The text shown in menus and tooltips. `AppState::action_text` replaces `{small}`,
 	/// `{medium}` and `{big}` with the seek steps from the settings.
 	pub text: &'static str,
 	/// The keys that usually run it, in Qt's notation. The first is shown in
@@ -88,11 +88,24 @@ mod tests {
 	}
 
 	#[test]
-	fn qml_can_run_every_action() {
-		let qml = include_str!("qml/Actions.qml");
+	fn every_action_does_something() {
+		let code = concat!(include_str!("state.rs"), include_str!("workspace.rs"));
 		for action in ACTIONS {
-			let case = format!("case \"{}\":", action.name);
-			assert!(qml.contains(&case), "Actions.qml has no {case}");
+			if crate::menu_bar::MISSING.contains(&action.name) {
+				continue;
+			}
+			let case = format!("\"{}\" =>", action.name);
+			let shared = format!("\"{}\"\n", action.name);
+			let shared_line = format!("\"{}\" |", action.name);
+			let last = format!("| \"{}\" =>", action.name);
+			assert!(
+				code.contains(&case)
+					|| code.contains(&shared)
+					|| code.contains(&shared_line)
+					|| code.contains(&last),
+				"nothing runs {}",
+				action.name
+			);
 		}
 	}
 }

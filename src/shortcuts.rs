@@ -8,7 +8,6 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use qtbridge::qobject;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{self, ACTIONS};
@@ -28,7 +27,7 @@ const fn input(name: &'static str, text: &'static str, action: &'static str) -> 
 	Input { name, text, action }
 }
 
-/// `Main.qml` builds the same names from the mouse events.
+/// `workspace.rs` builds the same names from the mouse events.
 const INPUTS: &[Input] = &[
 	input("Left", "Left click", "playPause"),
 	input("DoubleLeft", "Left double-click", "toggleFullscreen"),
@@ -151,92 +150,66 @@ pub struct Shortcuts {
 	changes: Changes,
 }
 
-/// QML creates its `Shortcuts` object with this, so it reads the file.
-impl Default for Shortcuts {
-	fn default() -> Self {
+impl Shortcuts {
+	/// Reads the file.
+	pub fn load() -> Self {
 		Self {
 			changes: store::load::<Changes>(FILE).unwrap_or_default().cleaned(),
 		}
 	}
-}
 
-impl Shortcuts {
-	fn save(&mut self) {
-		if let Err(problem) = store::save(FILE, &self.changes) {
-			self.problem(format!("The shortcuts could not be saved: {problem}"));
-		}
-		self.changed();
-	}
-}
-
-#[qobject(Singleton, ConvertToCamelCase)]
-impl Shortcuts {
-	#[qsignal]
-	fn changed(&mut self);
-
-	#[qsignal]
-	fn problem(&mut self, text: String);
-
-	#[qslot]
-	fn keys(&self, action: String) -> Vec<String> {
-		self.changes.keys_of(&action)
+	/// The keys of an action. The first is the one to show in menus.
+	pub fn keys(&self, action: &str) -> Vec<String> {
+		self.changes.keys_of(action)
 	}
 
-	/// The action that a key runs, or nothing.
-	#[qslot]
-	fn owner(&self, key: String) -> String {
-		self.changes.owner(&key).unwrap_or_default().to_owned()
+	/// The action that a key runs.
+	pub fn owner(&self, key: &str) -> Option<&'static str> {
+		self.changes.owner(key)
 	}
 
 	/// See `Changes::replace_key`.
-	#[qslot]
-	fn replace_key(&mut self, action: String, old: String, new: String) {
-		self.changes.replace_key(&action, &old, &new);
-		self.save();
+	pub fn replace_key(&mut self, action: &str, old: &str, new: &str) -> Result<(), String> {
+		self.changes.replace_key(action, old, new);
+		self.save()
 	}
 
-	#[qslot]
-	fn has_changed_keys(&self, action: String) -> bool {
-		self.changes.keys.contains_key(&action)
+	pub fn has_changed_keys(&self, action: &str) -> bool {
+		self.changes.keys.contains_key(action)
 	}
 
-	#[qslot]
-	fn reset_keys(&mut self, action: String) {
-		self.changes.keys.remove(&action);
-		self.save();
+	pub fn reset_keys(&mut self, action: &str) -> Result<(), String> {
+		self.changes.keys.remove(action);
+		self.save()
 	}
 
-	#[qslot]
-	fn reset_all_keys(&mut self) {
+	pub fn reset_all_keys(&mut self) -> Result<(), String> {
 		self.changes.keys.clear();
-		self.save();
+		self.save()
 	}
 
-	#[qslot]
-	fn mouse_inputs(&self) -> Vec<String> {
-		INPUTS.iter().map(|input| input.name.to_owned()).collect()
+	/// The name and the text of everything the mouse can do.
+	pub fn mouse_inputs() -> impl Iterator<Item = (&'static str, &'static str)> {
+		INPUTS.iter().map(|input| (input.name, input.text))
 	}
 
-	#[qslot]
-	fn mouse_text(&self, input: String) -> String {
-		find_input(&input).map_or_else(String::new, |input| input.text.to_owned())
+	/// The action of a mouse input. Empty means nothing happens.
+	pub fn mouse_action(&self, input: &str) -> String {
+		self.changes.mouse_action(input)
 	}
 
-	#[qslot]
-	fn mouse_action(&self, input: String) -> String {
-		self.changes.mouse_action(&input)
+	pub fn set_mouse_action(&mut self, input: &str, action: String) -> Result<(), String> {
+		self.changes.set_mouse_action(input, action);
+		self.save()
 	}
 
-	#[qslot]
-	fn set_mouse_action(&mut self, input: String, action: String) {
-		self.changes.set_mouse_action(&input, action);
-		self.save();
-	}
-
-	#[qslot]
-	fn reset_mouse(&mut self) {
+	pub fn reset_mouse(&mut self) -> Result<(), String> {
 		self.changes.mouse.clear();
-		self.save();
+		self.save()
+	}
+
+	fn save(&self) -> Result<(), String> {
+		store::save(FILE, &self.changes)
 	}
 }
 

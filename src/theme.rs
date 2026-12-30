@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from Audious (crates/audious-gui/src/retro.rs, src/theme.rs and
-// src/ui/theme.rs), Copyright (c) 2026 mnstr0, Apache-2.0.
+// Adapted from Audious (crates/audious-gui/src/retro.rs and src/theme.rs),
+// Copyright (c) 2026 mnstr0, Apache-2.0.
 
 //! The window's colors, fonts and shapes.
 //!
@@ -11,31 +11,26 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use qtbridge::qobject;
+use gpui::{App, Hsla, Rgba, rgb};
 use serde::Deserialize;
 
 use crate::store;
+use crate::ui::{Style, Theme, mix};
 
-/// Red, green, blue and opacity.
-type Color = [u8; 4];
-
-const BLACK: Color = [0x0f, 0x10, 0x0b, 0xff];
-const WHITE: Color = [0xff; 4];
-const SUCCESS: Color = [0x8c, 0xba, 0x5e, 0xff];
-const WARNING: Color = [0xdb, 0xb7, 0x70, 0xff];
-const DANGER: Color = [0xcc, 0x66, 0x66, 0xff];
+const BLACK: u32 = 0x0f100b;
+const WHITE: u32 = 0xffffff;
 
 /// The retro look's own colors.
-const INKS: [(&str, Color); 9] = [
-	("amber", [0xf5, 0x96, 0x53, 0xff]),
-	("green", [0x5f, 0xe0, 0x7a, 0xff]),
-	("cyan", [0x5c, 0xd3, 0xe6, 0xff]),
-	("blue", [0x8a, 0xab, 0xff, 0xff]),
-	("indigo", [0xa5, 0x9e, 0xff, 0xff]),
-	("violet", [0xc7, 0x92, 0xff, 0xff]),
-	("pink", [0xf2, 0x8a, 0xc6, 0xff]),
-	("red", [0xff, 0x87, 0x78, 0xff]),
-	("white", [0xe8, 0xe8, 0xde, 0xff]),
+const INKS: [(&str, u32); 9] = [
+	("amber", 0xf59653),
+	("green", 0x5fe07a),
+	("cyan", 0x5cd3e6),
+	("blue", 0x8aabff),
+	("indigo", 0xa59eff),
+	("violet", 0xc792ff),
+	("pink", 0xf28ac6),
+	("red", 0xff8778),
+	("white", 0xe8e8de),
 ];
 
 /// The theme files built into the program.
@@ -59,201 +54,90 @@ struct ColorTheme {
 	name: String,
 	/// `dark` or `light`.
 	appearance: String,
-	/// Made for see-through windows, which Videous doesn't have.
+	/// Made for see-through windows. Videous can't offer those, because the
+	/// video lies below the window.
 	#[serde(default)]
 	blur: bool,
-	/// Colors by name, as `#rrggbbaa` text.
+	/// Colors by name (see `ui::COLOR_KEYS`), as `#rrggbbaa` text.
 	colors: HashMap<String, String>,
 }
 
-/// What QML draws with. Colors are `#aarrggbb` text, as Qt writes them.
-#[derive(Clone, PartialEq)]
-pub struct Theme {
-	background: String,
-	/// Behind popups and menus.
-	popover: String,
-	text: String,
-	muted_text: String,
-	accent: String,
-	bar: String,
-	track: String,
-	border: String,
-	hover: String,
-	pressed: String,
-	/// Dimmed drawings: the paused seek bar, the lines beside a popup's title.
-	hatch: String,
-	success: String,
-	warning: String,
-	danger: String,
-	retro: bool,
-	/// How round buttons and list rows are.
-	small_radius: i32,
-	/// How round popups and boxes are.
-	radius: i32,
-	icon_folder: String,
-	font_family: String,
-	/// For times and technical details.
-	mono_font_family: String,
+/// Changes the look of the whole window. `ink` is only used by the retro look.
+/// When it is empty (or unknown), the colors come from the theme called `theme`.
+pub fn apply(retro: bool, ink: &str, theme: &str, cx: &mut App) {
+	cx.set_global(look(retro, ink, theme));
+	cx.refresh_windows();
 }
 
-impl Default for Theme {
-	fn default() -> Self {
-		Self::new(false, "", DEFAULT_THEME)
-	}
+/// The name of every theme, and whether it is dark.
+pub fn names() -> Vec<(&'static str, bool)> {
+	themes()
+		.iter()
+		.map(|theme| (theme.name.as_str(), theme.appearance != "light"))
+		.collect()
 }
 
-impl Theme {
-	/// `ink` is only used by the retro look. When it is empty (or unknown), the
-	/// colors come from the theme called `theme`.
-	fn new(retro: bool, ink: &str, theme: &str) -> Self {
-		let colors = match INKS.iter().find(|(name, _)| *name == ink) {
-			Some((_, ink)) if retro => Self::from_ink(*ink),
-			_ => Self::from_theme(find_theme(theme)),
-		};
-		if retro { colors.squared() } else { colors }
-	}
-
-	/// The same colors with the retro look's shapes and font.
-	fn squared(self) -> Self {
-		Self {
-			retro: true,
-			small_radius: 0,
-			radius: 0,
-			icon_folder: "qrc:/icons/pixel/".to_owned(),
-			font_family: self.mono_font_family.clone(),
-			..self
-		}
-	}
-
-	/// One ink on black, like an old screen.
-	fn from_ink(ink: Color) -> Self {
-		let (font, mono) = desktop_fonts();
-		let shade = |amount| hex(mix(BLACK, ink, amount));
-		Self {
-			background: hex(BLACK),
-			popover: hex(BLACK),
-			text: hex(ink),
-			muted_text: shade(0.82),
-			accent: hex(mix(ink, WHITE, 0.45)),
-			bar: hex(ink),
-			track: shade(0.22),
-			border: shade(0.45),
-			hover: shade(0.11),
-			pressed: shade(0.22),
-			hatch: shade(0.45),
-			success: hex(SUCCESS),
-			warning: hex(WARNING),
-			danger: hex(DANGER),
-			retro: false,
-			small_radius: 4,
-			radius: 8,
-			icon_folder: "qrc:/icons/".to_owned(),
-			font_family: font.clone(),
-			mono_font_family: mono.clone(),
-		}
-	}
-
-	/// A theme's colors. Those it leaves out are worked out from the others.
-	fn from_theme(theme: &ColorTheme) -> Self {
-		let pick = |name: &str, fallback| {
-			let color = theme.colors.get(name).and_then(|text| parse(text));
-			color.unwrap_or(fallback)
-		};
-		let (paper, ink) = if theme.appearance == "light" {
-			([0xfa, 0xfa, 0xfa, 0xff], [0x29, 0x29, 0x29, 0xff])
-		} else {
-			([0x29, 0x29, 0x29, 0xff], [0xfa, 0xfa, 0xfa, 0xff])
-		};
-		let (font, mono) = desktop_fonts();
-		let background = solid(pick("window_background", paper));
-		let text = pick("foreground", ink);
-		let muted_text = pick("muted_foreground", faded(text, 0.7));
-		let accent = pick("primary", text);
-		Self {
-			background: hex(background),
-			popover: hex(solid(pick("popover", pick("sidebar", background)))),
-			text: hex(text),
-			muted_text: hex(muted_text),
-			accent: hex(accent),
-			bar: hex(pick("bar", accent)),
-			track: hex(pick("primary_track", faded(accent, 0.2))),
-			border: hex(pick("border", faded(muted_text, 0.3))),
-			hover: hex(pick("list_hover", faded(text, 0.08))),
-			pressed: hex(pick("list_active", faded(text, 0.15))),
-			hatch: hex(mix(background, text, 0.45)),
-			success: hex(pick("success", SUCCESS)),
-			warning: hex(pick("warning", WARNING)),
-			danger: hex(pick("danger", DANGER)),
-			retro: false,
-			small_radius: 4,
-			radius: 8,
-			icon_folder: "qrc:/icons/".to_owned(),
-			font_family: font.clone(),
-			mono_font_family: mono.clone(),
-		}
-	}
+/// The name and the color of every ink.
+pub fn inks() -> impl Iterator<Item = (&'static str, Hsla)> {
+	INKS.iter().map(|(name, ink)| (*name, rgb(*ink).into()))
 }
 
-#[qobject(Singleton)]
-impl Theme {
-	qproperty!("background", Member = background, Notify = changed);
-	qproperty!("popover", Member = popover, Notify = changed);
-	qproperty!("text", Member = text, Notify = changed);
-	qproperty!("mutedText", Member = muted_text, Notify = changed);
-	qproperty!("accent", Member = accent, Notify = changed);
-	qproperty!("bar", Member = bar, Notify = changed);
-	qproperty!("track", Member = track, Notify = changed);
-	qproperty!("border", Member = border, Notify = changed);
-	qproperty!("hover", Member = hover, Notify = changed);
-	qproperty!("pressed", Member = pressed, Notify = changed);
-	qproperty!("hatch", Member = hatch, Notify = changed);
-	qproperty!("success", Member = success, Notify = changed);
-	qproperty!("warning", Member = warning, Notify = changed);
-	qproperty!("danger", Member = danger, Notify = changed);
-	qproperty!("retro", Member = retro, Notify = changed);
-	qproperty!("fontFamily", Member = font_family, Notify = changed);
-	qproperty!(
-		"monoFontFamily",
-		Member = mono_font_family,
-		Notify = changed
-	);
-	qproperty!("smallRadius", Member = small_radius, Notify = changed);
-	qproperty!("radius", Member = radius, Notify = changed);
-	qproperty!("iconFolder", Member = icon_folder, Notify = changed);
+/// Whether the retro look uses this ink instead of a theme's colors.
+pub fn is_ink(name: &str) -> bool {
+	INKS.iter().any(|(ink, _)| *ink == name)
+}
 
-	#[qsignal]
-	fn changed(&mut self);
-
-	/// Changes the look of the whole window.
-	#[qslot]
-	fn apply(&mut self, retro: bool, ink: String, theme: String) {
-		let look = Self::new(retro, &ink, &theme);
-		if look != *self {
-			*self = look;
-			self.changed();
-		}
+fn look(retro: bool, ink: &str, theme: &str) -> Theme {
+	let mut look = match INKS.iter().find(|(name, _)| *name == ink) {
+		Some((_, ink)) if retro => from_ink(*ink),
+		_ => from_theme(find_theme(theme)),
+	};
+	// Nothing is behind the window but the video, which only shows through where
+	// the workspace leaves a hole for it.
+	for color in [
+		&mut look.window_background,
+		&mut look.background,
+		&mut look.title_bar,
+		&mut look.status_bar,
+		&mut look.sidebar,
+		&mut look.popover,
+	] {
+		color.a = 1.0;
 	}
-
-	#[qslot]
-	fn names(&self) -> Vec<String> {
-		themes().iter().map(|theme| theme.name.clone()).collect()
+	let (font, mono) = desktop_fonts();
+	if retro {
+		look.style = Style::RETRO;
+		look.font_family = mono.clone().into();
+	} else {
+		look.font_family = font.clone().into();
 	}
+	look.mono_font_family = mono.clone().into();
+	look
+}
 
-	/// `dark` or `light`.
-	#[qslot]
-	fn appearance(&self, name: String) -> String {
-		find_theme(&name).appearance.clone()
-	}
+/// One ink on black, like an old screen.
+fn from_ink(ink: u32) -> Theme {
+	let (black, ink) = (Hsla::from(rgb(BLACK)), Hsla::from(rgb(ink)));
+	let shade = |amount| mix(black, ink, amount);
+	Theme::from_colors(true, |name| {
+		Some(match name {
+			"window_background" | "background" | "sidebar" | "popover" => black,
+			"foreground" | "bar" => ink,
+			"muted_foreground" => shade(0.82),
+			"primary" => mix(ink, rgb(WHITE).into(), 0.45),
+			"primary_track" | "list_active" => shade(0.22),
+			"border" => shade(0.45),
+			"list_hover" => shade(0.11),
+			_ => return None,
+		})
+	})
+}
 
-	#[qslot(qml_name = "inkNames")]
-	fn ink_names(&self) -> Vec<String> {
-		INKS.iter().map(|(name, _)| (*name).to_owned()).collect()
-	}
-
-	#[qslot(qml_name = "inkColors")]
-	fn ink_colors(&self) -> Vec<String> {
-		INKS.iter().map(|(_, color)| hex(*color)).collect()
-	}
+/// A theme's colors. Those it leaves out are worked out from the others.
+fn from_theme(theme: &ColorTheme) -> Theme {
+	Theme::from_colors(theme.appearance != "light", |name| {
+		theme.colors.get(name).and_then(|text| parse(text))
+	})
 }
 
 /// Every built-in theme, sorted by name. The files are read once.
@@ -287,37 +171,18 @@ fn find_theme(name: &str) -> &'static ColorTheme {
 		.expect("One Dark is built in")
 }
 
-/// A color part way between two others: 0.0 gives `from`, 1.0 gives `to`.
-fn mix(from: Color, to: Color, amount: f32) -> Color {
-	std::array::from_fn(|i| {
-		let (from, to) = (f32::from(from[i]), f32::from(to[i]));
-		(from + (to - from) * amount).round() as u8
-	})
-}
-
-fn faded([red, green, blue, opacity]: Color, amount: f32) -> Color {
-	let opacity = (f32::from(opacity) * amount).round() as u8;
-	[red, green, blue, opacity]
-}
-
-fn solid([red, green, blue, _]: Color) -> Color {
-	[red, green, blue, 0xff]
-}
-
 /// Reads `#rrggbb` or `#rrggbbaa`.
-fn parse(text: &str) -> Option<Color> {
+fn parse(text: &str) -> Option<Hsla> {
 	let digits = text.strip_prefix('#')?;
 	let value = u32::from_str_radix(digits, 16).ok()?;
-	match digits.len() {
-		6 => Some((value << 8 | 0xff).to_be_bytes()),
-		8 => Some(value.to_be_bytes()),
-		_ => None,
+	let [r, g, b, a] = match digits.len() {
+		6 => value << 8 | 0xff,
+		8 => value,
+		_ => return None,
 	}
-}
-
-/// Writes a color the way Qt reads it, with the opacity first.
-fn hex([red, green, blue, opacity]: Color) -> String {
-	format!("#{opacity:02x}{red:02x}{green:02x}{blue:02x}")
+	.to_be_bytes()
+	.map(|part| f32::from(part) / 255.0);
+	Some(Rgba { r, g, b, a }.into())
 }
 
 /// The normal and the fixed-width font chosen in KDE's settings, read once.
@@ -351,19 +216,12 @@ fn font_in(kdeglobals: &str, key: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	#[test]
-	fn mixing_colors() {
-		let ink = INKS[0].1;
-		assert_eq!(mix(BLACK, ink, 0.0), BLACK);
-		assert_eq!(mix(BLACK, ink, 1.0), ink);
-		assert_eq!(hex(mix([0, 0, 0, 0xff], WHITE, 0.5)), "#ff808080");
-	}
+	use crate::ui::COLOR_KEYS;
 
 	#[test]
 	fn reading_colors() {
-		assert_eq!(parse("#010203"), Some([1, 2, 3, 0xff]));
-		assert_eq!(parse("#01020304"), Some([1, 2, 3, 4]));
+		assert_eq!(parse("#ffffff"), Some(rgb(WHITE).into()));
+		assert_eq!(parse("#ffffff00").map(|color| color.a), Some(0.0));
 		assert_eq!(parse("#0102"), None);
 		assert_eq!(parse("red"), None);
 	}
@@ -374,6 +232,11 @@ mod tests {
 		for theme in themes() {
 			assert!(["dark", "light"].contains(&theme.appearance.as_str()));
 			for (name, color) in &theme.colors {
+				assert!(
+					COLOR_KEYS.contains(&name.as_str()),
+					"{}: {name}",
+					theme.name
+				);
 				assert!(parse(color).is_some(), "{}: {name} {color}", theme.name);
 			}
 		}
@@ -386,10 +249,19 @@ mod tests {
 
 	#[test]
 	fn ink_only_colors_the_retro_look() {
-		let ink = hex(INKS[1].1);
-		assert_eq!(Theme::new(true, "green", DEFAULT_THEME).text, ink);
-		assert_ne!(Theme::new(false, "green", DEFAULT_THEME).text, ink);
-		assert_ne!(Theme::new(true, "", DEFAULT_THEME).text, ink);
+		let ink = Hsla::from(rgb(INKS[1].1));
+		assert_eq!(look(true, "green", DEFAULT_THEME).foreground, ink);
+		assert_ne!(look(false, "green", DEFAULT_THEME).foreground, ink);
+		assert_ne!(look(true, "", DEFAULT_THEME).foreground, ink);
+	}
+
+	#[test]
+	fn the_window_hides_what_is_behind_it() {
+		for theme in themes() {
+			let look = look(false, "", &theme.name);
+			assert_eq!(look.background.a, 1.0, "{}", theme.name);
+			assert_eq!(look.title_bar.a, 1.0, "{}", theme.name);
+		}
 	}
 
 	#[test]

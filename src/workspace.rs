@@ -1,0 +1,983 @@
+// SPDX-FileCopyrightText: 2020 George Florea Bănuș <georgefb899@gmail.com>
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Adapted from Haruna (src/qml/Main.qml, src/qml/MpvVideo.qml, src/qml/Footer.qml and
+// src/qml/HProgressBar.qml).
+
+//! The window: the bars, and the hole through which the video shows.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{
+	AnyElement, App, AppContext, Bounds, Context, CursorStyle, DismissEvent, Entity, ExternalPaths,
+	FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers, MouseButton,
+	MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ParentElement,
+	PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement,
+	Styled, Subscription, Task, Window, WindowBounds, anchored, black, canvas, deferred, div,
+	prelude::FluentBuilder, px,
+};
+
+use crate::menu_bar::{MISSING, MenuBar, action_item, fill};
+use crate::state::AppState;
+use crate::ui::button::Button;
+use crate::ui::menu::{PopupMenu, PopupMenuItem, open_menu};
+use crate::ui::slider::{Slider, SliderEvent, SliderState, wheel_notches};
+use crate::ui::window_frame::SHADOW;
+use crate::ui::{ActiveTheme, Corners, IconName, Overlay, TitleBar, h_flex, overlay, v_flex};
+use crate::{about_dialog, format, keys, pointer, settings_dialog};
+
+/// As in `ui/title_bar.rs`.
+const TITLE_BAR_HEIGHT: f32 = 34.0;
+const TOOLBAR_HEIGHT: f32 = 36.0;
+const SEEK_BAR_HEIGHT: f32 = 34.0;
+const STATUS_BAR_HEIGHT: f32 = 26.0;
+/// The mouse pointer disappears after resting this long over a full screen video.
+const REST: Duration = Duration::from_secs(2);
+/// In full screen, the bars appear when the mouse is this close to the edge.
+const TOP_EDGE: f32 = 72.0;
+const BOTTOM_EDGE: f32 = 120.0;
+
+/// Actions that undo themselves when they run twice.
+const SWITCHES: &[&str] = &[
+	"playPause",
+	"mute",
+	"shuffle",
+	"subtitleToggle",
+	"toggleFullscreen",
+];
+/// Actions that make sense many times in a row while the key is held.
+const REPEATABLE: &[&str] = &[
+	"seek",
+	"volume",
+	"frame",
+	"speed",
+	"subtitleLater",
+	"subtitleEarlier",
+];
+
+pub struct Workspace {
+	state: Entity<AppState>,
+	focus: FocusHandle,
+	seek: Entity<SliderState>,
+	volume: Entity<SliderState>,
+	/// Where the seek bar is, and where the mouse is along it, from 0 to 1.
+	seek_bounds: Rc<Cell<Bounds<Pixels>>>,
+	seek_hover: Option<f32>,
+	menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
+	menu_bar: Entity<MenuBar>,
+	/// Shows the dialogs.
+	overlay: Entity<Overlay>,
+	/// Which bars slide over the full screen video.
+	top_shown: bool,
+	bottom_shown: bool,
+	mouse: Point<Pixels>,
+	rest: Option<Task<()>>,
+	/// The button that went down on the video.
+	pressed: Option<MouseButton>,
+	/// What a double-click has to undo, because its first half already ran as a single click.
+	undo: String,
+	/// Wheel movement that isn't a whole notch yet.
+	turned: f32,
+	title: String,
+	_subscriptions: Vec<Subscription>,
+}
+
+impl Workspace {
+	pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+		let focus = cx.focus_handle();
+		window.focus(&focus, cx);
+		// The seek bar counts from 0 to 1, whatever the length of the file.
+		let seek = cx.new(|_| SliderState::new().max(1.0).step(0.0));
+		let volume = cx.new(|_| SliderState::new());
+		let this = cx.entity().downgrade();
+		let menu_bar = cx.new(|_| MenuBar::new(state.clone(), this, focus.clone()));
+		let overlay = cx.new(Overlay::new);
+		overlay::register(window, &overlay, cx);
+		let subscriptions = vec![
+			cx.observe(&menu_bar, |_, _, cx| cx.notify()),
+			cx.observe_in(&state, window, |this, _, window, cx| {
+				this.follow_state(window, cx);
+			}),
+			cx.subscribe(&seek, |this, _, event, cx| {
+				this.state.update(cx, |state, _| match event {
+					SliderEvent::Change(fraction) => state.seek(*fraction),
+					SliderEvent::Release(fraction) => state.finish_seeking(*fraction),
+				});
+			}),
+			cx.subscribe(&volume, |this, _, event, cx| {
+				let (SliderEvent::Change(volume) | SliderEvent::Release(volume)) = *event;
+				this.state.update(cx, |state, cx| {
+					if f64::from(volume) != state.settings.volume {
+						state.set_volume(f64::from(volume), cx);
+					}
+				});
+			}),
+			cx.observe_window_bounds(window, Self::remember_size),
+			cx.observe_window_visibility(window, |this, visibility, _, cx| {
+				let hidden = !visibility.is_visible();
+				this.state.update(cx, |state, _| state.set_hidden(hidden));
+			}),
+		];
+		let mut workspace = Self {
+			state,
+			focus,
+			seek,
+			volume,
+			seek_bounds: Rc::default(),
+			seek_hover: None,
+			menu: None,
+			menu_bar,
+			overlay,
+			top_shown: false,
+			bottom_shown: false,
+			mouse: Point::default(),
+			rest: None,
+			pressed: None,
+			undo: String::new(),
+			turned: 0.0,
+			title: String::new(),
+			_subscriptions: subscriptions,
+		};
+		workspace.follow_state(window, cx);
+		workspace
+	}
+
+	/// Brings the sliders and the title up to date.
+	fn follow_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let state = self.state.read(cx);
+		let duration = state.player.duration;
+		// `as` only makes these less precise, far below a pixel.
+		let share = |seconds: f64| {
+			if duration > 0.0 {
+				(seconds / duration) as f32
+			} else {
+				0.0
+			}
+		};
+		let position = share(state.player.position);
+		let seek_step = share(f64::from(state.settings.small_step));
+		let volume = state.settings.volume as f32;
+		let volume_step = state.settings.volume_step as f32;
+		let seeking = state.is_seeking();
+		let title = state.title();
+		self.seek.update(cx, |seek, cx| {
+			seek.set_wheel_step(seek_step);
+			if !seeking {
+				seek.set_value(position, cx);
+			}
+		});
+		self.volume.update(cx, |slider, cx| {
+			slider.set_wheel_step(volume_step);
+			slider.set_value(volume, cx);
+		});
+		if self.title != title {
+			window.set_window_title(&title);
+			self.title = title;
+		}
+		cx.notify();
+	}
+
+	fn remember_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let bounds = window.window_bounds();
+		self.state.update(cx, |state, _| match bounds {
+			WindowBounds::Windowed(bounds) => {
+				// Without the frame, which other desktops may not have.
+				let frame = 2.0 * SHADOW;
+				state.settings.window_width = (f32::from(bounds.size.width) - frame) as i32;
+				state.settings.window_height = (f32::from(bounds.size.height) - frame) as i32;
+				state.settings.window_maximized = false;
+			}
+			WindowBounds::Maximized(_) => state.settings.window_maximized = true,
+			WindowBounds::Fullscreen(_) => {}
+		});
+		cx.notify();
+	}
+
+	/// Runs an action by its name (see `actions.rs`).
+	pub fn trigger(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+		match name {
+			"" => {}
+			"openFile" => self.ask_for_files("Open", false, cx, AppState::open),
+			"openFolder" => self.ask_for_files("Open", true, cx, AppState::open),
+			"addSubtitle" => {
+				if self.state.read(cx).player.has_file() {
+					self.ask_for_files("Add", false, cx, |state, paths, _| {
+						state.add_subtitles(&paths);
+					});
+				}
+			}
+			"quit" => cx.quit(),
+			"toggleFullscreen" => window.toggle_fullscreen(),
+			"exitFullscreen" => {
+				if window.is_fullscreen() {
+					window.toggle_fullscreen();
+				}
+			}
+			"contextMenu" => self.open_menu(self.mouse, window, cx),
+			// The settings open on the list of themes.
+			"settings" | "selectTheme" => settings_dialog::open(&self.state, window, cx),
+			"about" => about_dialog::open(window, cx),
+			_ if MISSING.contains(&name) => {
+				self.state.update(cx, |state, cx| {
+					let text = state.action_text(name);
+					state.say(format!("{text}: not in the GPUI version yet"), cx);
+				});
+			}
+			_ => self.state.update(cx, |state, cx| state.run(name, cx)),
+		}
+	}
+
+	/// Opens the desktop's file dialog and passes on what was chosen.
+	fn ask_for_files(
+		&mut self,
+		button: &'static str,
+		folders: bool,
+		cx: &mut Context<Self>,
+		then: impl FnOnce(&mut AppState, Vec<String>, &mut Context<AppState>) + 'static,
+	) {
+		let chosen = cx.prompt_for_paths(PathPromptOptions {
+			files: !folders,
+			directories: folders,
+			multiple: true,
+			prompt: Some(button.into()),
+		});
+		let state = self.state.clone();
+		cx.spawn(async move |_, cx| {
+			let result = chosen.await;
+			state.update(cx, |state, cx| match result {
+				Ok(Ok(Some(paths))) => then(state, texts(paths), cx),
+				Ok(Err(error)) => {
+					state.problem = Some(format!("The file dialog could not open: {error}").into());
+					cx.notify();
+				}
+				// The user changed their mind.
+				_ => {}
+			});
+		})
+		.detach();
+	}
+
+	// Keyboard and mouse
+
+	fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+		// Menus and dialogs have keys of their own.
+		if window
+			.focused(cx)
+			.is_some_and(|focused| focused != self.focus)
+		{
+			return;
+		}
+		let key = keys::text(&event.keystroke);
+		let Some(action) = self.state.read(cx).shortcuts.owner(&key) else {
+			if key == "F10" {
+				cx.stop_propagation();
+				self.menu_bar
+					.update(cx, |menus, cx| menus.toggle_from_keyboard(window, cx));
+			}
+			return;
+		};
+		cx.stop_propagation();
+		if !event.is_held || REPEATABLE.iter().any(|start| action.starts_with(start)) {
+			self.trigger(action, window, cx);
+		}
+	}
+
+	fn mouse_moved(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+		self.mouse = event.position;
+		if !window.is_fullscreen() {
+			return;
+		}
+		let height = f32::from(window.viewport_size().height);
+		let y = f32::from(event.position.y);
+		self.show_bars(y < TOP_EDGE, y > height - BOTTOM_EDGE, cx);
+		self.rest = Some(cx.spawn(async move |this, cx| {
+			cx.background_executor().timer(REST).await;
+			let _ = this.update(cx, |this, cx| {
+				let busy = this.menu.is_some() || this.overlay.read(cx).has_dialog();
+				if !this.top_shown && !this.bottom_shown && !busy {
+					pointer::hide_until_moved(cx);
+				}
+			});
+		}));
+	}
+
+	fn show_bars(&mut self, top: bool, bottom: bool, cx: &mut Context<Self>) {
+		// The seek bar stays while it is dragged, wherever the mouse is.
+		let bottom = bottom || self.state.read(cx).is_seeking();
+		// Its menus hang from the title bar.
+		let top = top || self.menu_bar.read(cx).is_open();
+		if (self.top_shown, self.bottom_shown) != (top, bottom) {
+			(self.top_shown, self.bottom_shown) = (top, bottom);
+			cx.notify();
+		}
+	}
+
+	fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+		window.focus(&self.focus, cx);
+		self.pressed = Some(event.button);
+	}
+
+	fn mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+		// A press that closed a menu didn't reach the video.
+		if self.pressed.take() != Some(event.button) {
+			return;
+		}
+		let name = button_name(event.button);
+		let state = self.state.read(cx);
+		let double = if event.click_count.is_multiple_of(2) {
+			state.shortcuts.mouse_action(&format!("Double{name}"))
+		} else {
+			String::new()
+		};
+		if !double.is_empty() {
+			let undo = std::mem::take(&mut self.undo);
+			self.trigger(&undo, window, cx);
+			self.trigger(&double, window, cx);
+			return;
+		}
+		let action = state.shortcuts.mouse_action(name);
+		// With no file open, Play starts one, which Pause doesn't undo.
+		let can_undo = SWITCHES.contains(&action.as_str())
+			&& (action != "playPause" || state.player.has_file());
+		self.undo = if can_undo {
+			action.clone()
+		} else {
+			String::new()
+		};
+		self.trigger(&action, window, cx);
+	}
+
+	fn wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+		self.turned += wheel_notches(&upright(event.delta, event.modifiers.shift));
+		let notches = self.turned.trunc();
+		self.turned -= notches;
+		if notches == 0.0 {
+			return;
+		}
+		let direction = if notches > 0.0 {
+			"WheelUp"
+		} else {
+			"WheelDown"
+		};
+		let input = format!("{}{direction}", held_name(event.modifiers));
+		let action = self.state.read(cx).shortcuts.mouse_action(&input);
+		for _ in 0..notches.abs() as usize {
+			self.trigger(&action, window, cx);
+		}
+	}
+
+	// The menu of the video itself
+
+	fn open_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+		let this = cx.entity().downgrade();
+		let state = self.state.read(cx);
+		let action = |name: &'static str| action_item(state, &this, name);
+		type SetTrack = fn(&mut AppState, i64, &mut Context<AppState>);
+		let track = |label: String, id: i64, selected: bool, set: SetTrack| {
+			let state = self.state.clone();
+			PopupMenuItem::new(label)
+				.checked(selected)
+				.on_click(move |_, cx| state.update(cx, |state, cx| set(state, id, cx)))
+		};
+		let mut groups = vec![vec![
+			action("playPause"),
+			action("stop"),
+			action("next"),
+			action("previous"),
+		]];
+		let audio = state.player.audio_tracks();
+		if audio.len() > 1 {
+			let item = |t: &&crate::player::Track| {
+				let label = format!("Audio {}", t.label());
+				track(label, t.id, t.selected, AppState::set_audio_track)
+			};
+			groups.push(audio.iter().map(item).collect());
+		}
+		let subtitles = state.player.subtitle_tracks();
+		if state.player.has_file() {
+			let off = subtitles.iter().all(|track| !track.selected);
+			let set: SetTrack = AppState::set_subtitle_track;
+			let mut items = vec![track("Subtitles off".to_owned(), 0, off, set)];
+			items.extend(
+				subtitles
+					.iter()
+					.map(|t| track(format!("Subtitles {}", t.label()), t.id, t.selected, set)),
+			);
+			items.push(action("addSubtitle"));
+			groups.push(items);
+			groups.push(vec![action("screenshot")]);
+		}
+		groups.push(vec![action("toggleFullscreen")]);
+		groups.push(vec![
+			action("openFile"),
+			action("openFolder"),
+			action("settings"),
+		]);
+
+		let menu = open_menu(false, window, cx, |menu, _, _| fill(menu, groups));
+		let closing = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+			this.menu = None;
+			cx.notify();
+		});
+		self.menu = Some((menu, position, closing));
+		cx.notify();
+	}
+
+	fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+		let (menu, position, _) = self.menu.as_ref()?;
+		let close = cx.listener(|this, _: &MouseDownEvent, window, cx| {
+			this.menu = None;
+			window.focus(&this.focus, cx);
+			cx.stop_propagation();
+			cx.notify();
+		});
+		// A click that closes the menu should do nothing else, so a sheet catches it.
+		let sheet = div()
+			.absolute()
+			.inset_0()
+			.occlude()
+			.on_any_mouse_down(close)
+			.child(deferred(
+				anchored()
+					.position(*position)
+					.snap_to_window_with_margin(px(SHADOW + 4.0))
+					.child(menu.clone()),
+			));
+		Some(sheet.into_any_element())
+	}
+
+	// The bars
+
+	fn button(&self, name: &'static str, icon: IconName, cx: &mut Context<Self>) -> Button {
+		Button::new(name)
+			.icon(icon)
+			.tooltip(self.state.read(cx).tooltip(name))
+			.on_click(cx.listener(move |this, _, window, cx| this.trigger(name, window, cx)))
+	}
+
+	/// The playback buttons, the title and time, and the volume.
+	fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+		let has_files = self.state.update(cx, |state, _| state.has_files());
+		let theme = cx.theme().clone();
+		let state = self.state.read(cx);
+		let player = &state.player;
+		let (has_file, playing) = (player.has_file(), player.playing());
+		let settings = &state.settings;
+		let volume = settings.volume;
+		let volume_icon = if settings.muted || volume == 0.0 {
+			IconName::VolumeX
+		} else if volume < 50.0 {
+			IconName::Volume1
+		} else {
+			IconName::Volume2
+		};
+		let repeats_one = ["one", "stop"].contains(&settings.repeat.as_str());
+		let repeat_icon = if repeats_one {
+			IconName::Repeat1
+		} else {
+			IconName::Repeat
+		};
+		let lit = |on: bool| on.then_some(theme.primary);
+		let (shuffle, repeat) = (lit(settings.shuffle), lit(settings.repeat != "off"));
+		let repeat_text = state.with_shortcut(state.repeat_text(), "repeat");
+		let title = if has_file {
+			player.media_title.clone()
+		} else {
+			"videous".to_owned()
+		};
+		let title_color = match (has_file, playing) {
+			(_, true) => theme.primary,
+			(true, false) => theme.foreground,
+			_ => theme.muted_foreground,
+		};
+		let time = has_file.then(|| (format::time(player.position), format::time(player.duration)));
+		let play_icon = if playing {
+			IconName::Pause
+		} else {
+			IconName::Play
+		};
+
+		h_flex()
+			.flex_none()
+			.h(px(TOOLBAR_HEIGHT))
+			.w_full()
+			.pl_2()
+			.pr_4()
+			.gap_1()
+			.bg(theme.title_bar)
+			.border_b_1()
+			.border_color(theme.border)
+			.child(
+				self.button("previous", IconName::SkipBack, cx)
+					.disabled(!has_files),
+			)
+			.child(
+				self.button("playPause", play_icon, cx)
+					.disabled(!has_file && !has_files),
+			)
+			.child(
+				self.button("stop", IconName::Square, cx)
+					.disabled(!has_file),
+			)
+			.child(
+				self.button("next", IconName::SkipForward, cx)
+					.disabled(!has_files),
+			)
+			.child(
+				self.button("shuffle", IconName::Shuffle, cx)
+					.label_color(shuffle),
+			)
+			.child(
+				self.button("repeat", repeat_icon, cx)
+					.tooltip(repeat_text)
+					.label_color(repeat),
+			)
+			.child(
+				div()
+					.ml_2()
+					.min_w_0()
+					.truncate()
+					.text_sm()
+					.text_color(title_color)
+					.child(title),
+			)
+			.when_some(time, |bar, (position, duration)| {
+				bar.child(
+					h_flex()
+						.flex_none()
+						.ml_2()
+						.gap_1()
+						.text_sm()
+						.font_family(theme.mono_font_family.clone())
+						.text_color(theme.muted_foreground)
+						.child(
+							div()
+								.when(playing, |d| d.text_color(theme.primary))
+								.child(position),
+						)
+						.child(format!("/ {duration}")),
+				)
+			})
+			.child(div().flex_1())
+			.child(self.button("mute", volume_icon, cx))
+			.child(
+				div()
+					.flex_none()
+					.w(px(110.0))
+					.child(Slider::new(&self.volume)),
+			)
+	}
+
+	/// Elapsed time, seek bar and total time.
+	fn render_seek_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+		let theme = cx.theme().clone();
+		let player = &self.state.read(cx).player;
+		let (playing, duration) = (player.playing(), player.duration);
+		let enabled = player.has_file() && duration > 0.0;
+		let fraction = self.seek.read(cx).value();
+		let time_at = |fraction: f32| format::time(f64::from(fraction) * duration);
+		let color = if playing {
+			theme.primary
+		} else {
+			theme.muted_foreground
+		};
+		let bounds = self.seek_bounds.clone();
+		let measure = canvas(move |area, _, _| bounds.set(area), |_, (), _, _| {})
+			.absolute()
+			.size_full();
+		let bubble = self.seek_hover.filter(|_| enabled).map(|hover| {
+			let left = self.seek_bounds.get().size.width * hover;
+			div().absolute().left(left).top(px(-26.0)).child(deferred(
+				// Zero wide, so that the text is centred on the mouse.
+				h_flex().w_0().justify_center().child(
+					div()
+						.flex_none()
+						.px(px(6.0))
+						.py(px(2.0))
+						.bg(theme.popover)
+						.border_1()
+						.border_color(theme.border)
+						.corners_sm(&theme)
+						.child(time_at(hover)),
+				),
+			))
+		});
+		let follow_mouse = cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+			let bounds = this.seek_bounds.get();
+			let along = (event.position.x - bounds.left()) / bounds.size.width.max(px(1.0));
+			this.seek_hover = Some(along.clamp(0.0, 1.0));
+			cx.notify();
+		});
+
+		h_flex()
+			.flex_none()
+			.h(px(SEEK_BAR_HEIGHT))
+			.w_full()
+			.px_3()
+			.gap_4()
+			.bg(theme.status_bar)
+			.border_t_1()
+			.border_color(theme.border)
+			.text_xs()
+			.font_family(theme.mono_font_family.clone())
+			.text_color(theme.muted_foreground)
+			.child(
+				h_flex()
+					.flex_none()
+					.w(px(56.0))
+					.justify_end()
+					.text_color(color)
+					.child(time_at(fraction)),
+			)
+			.child(
+				div()
+					.id("seek")
+					.relative()
+					.flex_1()
+					.on_mouse_move(follow_mouse)
+					.on_hover(cx.listener(|this, over: &bool, _, cx| {
+						if !over {
+							this.seek_hover = None;
+							cx.notify();
+						}
+					}))
+					.child(measure)
+					.child(
+						Slider::new(&self.seek)
+							.disabled(!enabled)
+							.dim_unless_playing(playing),
+					)
+					.children(bubble),
+			)
+			.child(div().flex_none().w(px(56.0)).child(format::time(duration)))
+	}
+
+	/// Details of the open file and how it is decoded.
+	fn render_status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+		let theme = cx.theme().clone();
+		let state = self.state.read(cx);
+		let player = &state.player;
+		let details = format::details(
+			&player.video_codec,
+			player.width,
+			player.height,
+			player.frame_rate,
+			&player.audio_codec,
+		);
+		// Green when the graphics card decodes, amber when the processor does.
+		let decoder =
+			(player.has_file() && !player.video_codec.is_empty() && !player.decoder.is_empty())
+				.then(|| match player.decoder.as_str() {
+					"no" => ("● software decoding".to_owned(), theme.warning),
+					name => (format!("● {name}"), theme.success),
+				});
+		// Green when the screen shows it in HDR.
+		let kind = player.hdr_kind();
+		let hdr = (!kind.is_empty()).then(|| {
+			if state.hdr_active {
+				(kind, theme.success)
+			} else {
+				(format!("{kind} → SDR"), theme.muted_foreground)
+			}
+		});
+		let speed =
+			(player.speed != 1.0).then(|| (format!("{:.2}× speed", player.speed), theme.primary));
+
+		h_flex()
+			.flex_none()
+			.h(px(STATUS_BAR_HEIGHT))
+			.w_full()
+			.px_3()
+			.gap_3()
+			.bg(theme.status_bar)
+			.border_t_1()
+			.border_color(theme.status_bar_border)
+			.text_xs()
+			.font_family(theme.mono_font_family.clone())
+			.text_color(theme.muted_foreground)
+			.child(div().min_w_0().truncate().child(details))
+			.children(
+				[decoder, hdr, speed]
+					.into_iter()
+					.flatten()
+					.map(|(text, color)| div().flex_none().text_color(color).child(text)),
+			)
+	}
+
+	/// The part of the window that the video shows through.
+	fn render_video(&self, top: Pixels, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+		let theme = cx.theme().clone();
+		let playing_title = self.state.update(cx, |state, _| state.playing_title());
+		let state = self.state.read(cx);
+		let message_size = px(state.settings.message_size as f32);
+		let hint = if let Some(problem) = &state.problem {
+			Some((problem.to_string(), theme.danger))
+		} else if state.player.failed {
+			Some(("This file could not be played".to_owned(), theme.danger))
+		} else if state.player.has_file() {
+			None
+		} else {
+			let text = match playing_title {
+				Some(title) => state.with_shortcut(&format!("Play {title}"), "playPause"),
+				None => state.with_shortcut("Open a video", "openFile"),
+			};
+			Some((text, theme.muted_foreground))
+		};
+		let message = state.message.clone().map(|text| {
+			div()
+				.absolute()
+				.left(px(20.0))
+				.top(top + px(20.0))
+				.max_w_full()
+				.px(px(10.0))
+				.py(px(6.0))
+				.bg(theme.background)
+				.border_1()
+				.border_color(theme.border)
+				.corners_lg(&theme)
+				.text_size(message_size)
+				.truncate()
+				.child(text)
+		});
+		// Below the window there is only black until the video thread has started, and nothing if
+		// it couldn't.
+		let has_video = self
+			.state
+			.update(cx, |state, _| state.video_mut().is_some());
+
+		div()
+			.id("video")
+			.relative()
+			.size_full()
+			.overflow_hidden()
+			.cursor(CursorStyle::Arrow)
+			.when(!has_video, |video| video.bg(black()))
+			.on_any_mouse_down(cx.listener(Self::mouse_down))
+			.map(|video| {
+				[
+					MouseButton::Left,
+					MouseButton::Middle,
+					MouseButton::Right,
+					MouseButton::Navigate(NavigationDirection::Back),
+					MouseButton::Navigate(NavigationDirection::Forward),
+				]
+				.into_iter()
+				.fold(video, |video, button| {
+					video.on_mouse_up(button, cx.listener(Self::mouse_up))
+				})
+			})
+			.on_scroll(cx.listener(Self::wheel))
+			.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+				let paths = texts(paths.paths().to_vec());
+				this.state
+					.update(cx, |state, cx| state.drop_files(paths, cx));
+			}))
+			.child(video_hole(self.state.clone()))
+			.children(hint.map(|(text, color)| {
+				v_flex()
+					.absolute()
+					.inset_0()
+					.px_6()
+					.items_center()
+					.justify_center()
+					.text_sm()
+					.text_center()
+					.text_color(color)
+					.child(text)
+			}))
+			.children(message)
+	}
+}
+
+/// Nothing at all, but it keeps the video in the same place.
+fn video_hole(state: Entity<AppState>) -> impl IntoElement {
+	canvas(
+		|_, _, _| {},
+		move |bounds, (), window, cx| {
+			let scale = window.scale_factor();
+			state.update(cx, |state, _| {
+				if let Some(video) = state.video_mut() {
+					video.set_place(
+						bounds.left().into(),
+						bounds.top().into(),
+						bounds.right().into(),
+						bounds.bottom().into(),
+						scale,
+					);
+				}
+			});
+		},
+	)
+	.absolute()
+	.size_full()
+}
+
+/// GPUI reports the wheel as turning sideways while Shift is held. This undoes that.
+fn upright(delta: ScrollDelta, shift: bool) -> ScrollDelta {
+	match delta {
+		_ if !shift => delta,
+		ScrollDelta::Lines(lines) => ScrollDelta::Lines(Point {
+			x: lines.y,
+			y: lines.x,
+		}),
+		ScrollDelta::Pixels(pixels) => ScrollDelta::Pixels(Point {
+			x: pixels.y,
+			y: pixels.x,
+		}),
+	}
+}
+
+/// The paths as text. Names that aren't valid text can't be kept in playlists.
+fn texts(paths: Vec<PathBuf>) -> Vec<String> {
+	paths
+		.into_iter()
+		.filter_map(|path| path.into_os_string().into_string().ok())
+		.collect()
+}
+
+/// What `shortcuts.rs` calls a mouse button.
+fn button_name(button: MouseButton) -> &'static str {
+	match button {
+		MouseButton::Left => "Left",
+		MouseButton::Middle => "Middle",
+		MouseButton::Right => "Right",
+		MouseButton::Navigate(NavigationDirection::Back) => "Back",
+		MouseButton::Navigate(NavigationDirection::Forward) => "Forward",
+	}
+}
+
+/// What `shortcuts.rs` calls the key held while scrolling.
+fn held_name(held: Modifiers) -> &'static str {
+	if held.alt {
+		"Alt"
+	} else if held.shift {
+		"Shift"
+	} else if held.control {
+		"Ctrl"
+	} else {
+		""
+	}
+}
+
+impl Render for Workspace {
+	fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+		let theme = cx.theme().clone();
+		let fullscreen = window.is_fullscreen();
+		if !fullscreen {
+			(self.top_shown, self.bottom_shown) = (false, false);
+		}
+		let (top, bottom) = (
+			// F10 also opens the menus in full screen.
+			!fullscreen || self.top_shown || self.menu_bar.read(cx).is_open(),
+			!fullscreen || self.bottom_shown,
+		);
+		let show_toolbar = self.state.read(cx).settings.show_toolbar;
+		// While nothing shows the time, the window isn't drawn again just because it changes.
+		self.state.update(cx, |state, _| {
+			state.position_visible = bottom || (top && show_toolbar);
+		});
+
+		let top_bars = top.then(|| {
+			v_flex()
+				.flex_none()
+				.w_full()
+				.child(
+					TitleBar::new()
+						.on_title_click(about_dialog::open)
+						.contents_width(self.menu_bar.read(cx).width())
+						.child(self.menu_bar.clone()),
+				)
+				.when(show_toolbar, |bars| bars.child(self.render_toolbar(cx)))
+		});
+		let bottom_bars = bottom.then(|| {
+			v_flex()
+				.flex_none()
+				.w_full()
+				.child(self.render_seek_bar(cx))
+				.child(self.render_status_bar(cx))
+		});
+		// In full screen the bars lie over the video, so messages move below them.
+		let covered = if fullscreen && top {
+			px(TOP_EDGE)
+		} else {
+			px(0.0)
+		};
+		let video = self.render_video(covered, cx);
+
+		let content = v_flex()
+			.id("workspace")
+			.key_context("Workspace")
+			.track_focus(&self.focus)
+			.relative()
+			.size_full()
+			.text_color(theme.foreground)
+			.font_family(theme.font_family.clone())
+			.text_size(theme.font_size)
+			.on_key_down(cx.listener(Self::key_down))
+			.on_mouse_move(cx.listener(Self::mouse_moved));
+		let over = |bars| div().absolute().left_0().w_full().occlude().children(bars);
+		let content = if fullscreen {
+			content
+				.child(video)
+				.child(over(top_bars).top_0())
+				.child(over(bottom_bars).bottom_0())
+		} else {
+			content
+				.children(top_bars)
+				.child(div().flex_1().min_h_0().child(video))
+				.children(bottom_bars)
+		};
+		// A click that closes a menu should do nothing else, so a sheet catches it.
+		let sheet = self.menu_bar.read(cx).is_open().then(|| {
+			div()
+				.absolute()
+				.top(px(TITLE_BAR_HEIGHT))
+				.bottom_0()
+				.left_0()
+				.w_full()
+				.occlude()
+		});
+		content
+			.children(sheet)
+			.children(self.render_menu(cx))
+			.child(self.overlay.clone())
+	}
+}
+
+/// Lets the window show its keyboard focus before anything was clicked.
+impl gpui::Focusable for Workspace {
+	fn focus_handle(&self, _: &App) -> FocusHandle {
+		self.focus.clone()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::shortcuts::Shortcuts;
+
+	#[test]
+	fn the_mouse_names_match_the_shortcuts() {
+		let known: Vec<_> = Shortcuts::mouse_inputs().map(|(name, _)| name).collect();
+		for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+			assert!(known.contains(&button_name(button)));
+		}
+		for held in [
+			Modifiers::none(),
+			Modifiers::alt(),
+			Modifiers::shift(),
+			Modifiers::control(),
+		] {
+			assert!(known.contains(&format!("{}WheelUp", held_name(held)).as_str()));
+		}
+	}
+
+	#[test]
+	fn the_wheel_also_works_with_shift() {
+		let lines = |x, y| ScrollDelta::Lines(Point { x, y });
+		assert_eq!(wheel_notches(&upright(lines(0.0, 3.0), false)), 1.0);
+		assert_eq!(wheel_notches(&upright(lines(3.0, 0.0), true)), 1.0);
+	}
+}

@@ -3,7 +3,6 @@
 //! The files played lately and how far each one was watched, kept in
 //! `~/.config/videous/history.json`.
 
-use qtbridge::qobject;
 use serde::{Deserialize, Serialize};
 
 use crate::store;
@@ -28,15 +27,14 @@ pub struct History {
 	entries: Vec<Entry>,
 }
 
-impl Default for History {
-	fn default() -> Self {
+impl History {
+	/// Reads the file.
+	pub fn load() -> Self {
 		Self {
 			entries: store::load(FILE).unwrap_or_default(),
 		}
 	}
-}
 
-impl History {
 	/// Moves a file to the top, adding it if it is new.
 	fn move_to_top(&mut self, path: String) {
 		let known = self.entries.iter().position(|entry| entry.path == path);
@@ -82,36 +80,26 @@ fn position_to_keep(position: f64, duration: f64) -> f64 {
 	}
 }
 
-#[qobject(Singleton)]
 impl History {
-	#[qsignal]
-	fn changed(&mut self);
-
 	/// A file starts playing.
-	#[qslot]
-	fn opened(&mut self, path: String) {
+	pub fn opened(&mut self, path: String) {
 		self.move_to_top(path);
 		self.save();
-		self.changed();
 	}
 
 	/// Remembers how far a file was watched.
-	#[qslot(qml_name = "setPosition")]
-	fn set_position(&mut self, path: String, position: f64, duration: f64) {
-		self.store_position(&path, position, duration);
+	pub fn set_position(&mut self, path: &str, position: f64, duration: f64) {
+		self.store_position(path, position, duration);
 		self.save();
 	}
 
-	#[qslot(qml_name = "fileRenamed")]
-	fn file_renamed(&mut self, old: String, new: String) {
-		self.rename(&old, &new);
+	pub fn file_renamed(&mut self, old: &str, new: &str) {
+		self.rename(old, new);
 		self.save();
-		self.changed();
 	}
 
 	/// Where to continue a file, in seconds.
-	#[qslot]
-	fn position(&self, path: String) -> f64 {
+	pub fn position(&self, path: &str) -> f64 {
 		self.entries
 			.iter()
 			.find(|entry| entry.path == path)
@@ -119,21 +107,18 @@ impl History {
 	}
 
 	/// The newest files, at most `count`.
-	#[qslot]
-	fn recent(&self, count: i32) -> Vec<String> {
+	pub fn recent(&self, count: usize) -> Vec<String> {
 		self.entries
 			.iter()
-			.take(usize::try_from(count).unwrap_or(0))
+			.take(count)
 			.map(|entry| entry.path.clone())
 			.collect()
 	}
 
 	/// Forgets everything.
-	#[qslot]
-	fn clear(&mut self) {
+	pub fn clear(&mut self) {
 		self.entries.clear();
 		self.save();
-		self.changed();
 	}
 }
 

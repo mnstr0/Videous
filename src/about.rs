@@ -4,7 +4,7 @@
 
 //! The license texts behind "Show license texts" in the About window. They ask
 //! to go along with the program. The credits themselves are in
-//! `src/qml/AboutText.qml`.
+//! `about_dialog.rs`.
 
 /// Work from another project that is part of the program.
 pub struct Notice {
@@ -75,7 +75,7 @@ pub const NOTICES: &[Notice] = &[
 	),
 	notice(
 		"MpvQt",
-		"Copyright 2023 George Florea Bănuș. The drawing of HDR video is adapted from it. Under the \
+		"Copyright 2023 George Florea Bănuș. The drawing of the video is adapted from it. Under the \
 		 GNU Lesser General Public License, version 3, which adds to the GNU General Public License \
 		 shown above.",
 		include_str!("../assets/licenses/LICENSE-qtbridge"),
@@ -86,29 +86,23 @@ pub const NOTICES: &[Notice] = &[
 		include_str!("../assets/licenses/LICENSE-wayland-protocols"),
 	),
 	notice(
-		"Qt Bridge for Rust",
-		"Copyright (C) 2025-2026 The Qt Company Ltd. Under the GNU Lesser General Public License, \
-		 version 3, which adds to the GNU General Public License shown above.",
-		include_str!("../assets/licenses/LICENSE-qtbridge"),
-	),
-	notice(
 		"Other Rust libraries",
 		"Each group of libraries is followed by its license text.",
 		include_str!("../assets/licenses/LICENSE-rust-crates"),
 	),
 ];
 
-pub fn find(name: &str) -> Option<&'static Notice> {
-	NOTICES.iter().find(|notice| notice.name == name)
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
 
+	fn find(name: &str) -> Option<&'static Notice> {
+		NOTICES.iter().find(|notice| notice.name == name)
+	}
+
 	#[test]
 	fn every_project_is_credited_in_both_places() {
-		let credits = include_str!("qml/AboutText.qml");
+		let credits = include_str!("about_dialog.rs");
 		for name in [
 			"Haruna",
 			"Audious",
@@ -120,9 +114,11 @@ mod tests {
 			"Tokyo Night",
 			"MpvQt",
 			"Wayland protocols",
-			"Qt Bridge",
 		] {
-			assert!(credits.contains(name), "AboutText.qml doesn't name {name}");
+			assert!(
+				credits.contains(name),
+				"about_dialog.rs doesn't name {name}"
+			);
 			let listed = NOTICES.iter().any(|notice| notice.name.contains(name));
 			assert!(listed, "{name} has no license text");
 		}
@@ -131,9 +127,12 @@ mod tests {
 	/// Only ideas come from these, so they need no license text.
 	#[test]
 	fn every_inspiration_is_credited() {
-		let credits = include_str!("qml/AboutText.qml");
-		for name in ["VLC by VideoLAN", "Audacious", "Zed (code editor)"] {
-			assert!(credits.contains(name), "AboutText.qml doesn't name {name}");
+		let credits = include_str!("about_dialog.rs");
+		for name in ["VLC by VideoLAN", "Audacious", "Zed code editor"] {
+			assert!(
+				credits.contains(name),
+				"about_dialog.rs doesn't name {name}"
+			);
 		}
 		assert!(include_str!("../THIRD_PARTY.md").contains("## VLC"));
 	}
@@ -142,7 +141,7 @@ mod tests {
 	#[test]
 	fn every_rust_library_we_chose_has_a_license_text() {
 		let texts = find("Other Rust libraries").map_or("", |notice| notice.license);
-		for name in ["cc", "libc", "serde", "serde_json"] {
+		for name in ["libc", "serde", "serde_json"] {
 			let start = format!("{name} (");
 			assert!(
 				texts.lines().any(|line| line.starts_with(&start)),
