@@ -1205,7 +1205,7 @@ fn shortcuts(ctx: &Ctx, cx: &App) -> SettingPage {
 				.shortcuts
 				.keys(action.name)
 				.iter()
-				.any(|key| found(key))
+				.any(|key| found(key) || found(&keys::label(key)))
 		{
 			continue;
 		}
@@ -1235,7 +1235,11 @@ fn shortcut_field(ctx: &Ctx, name: &'static str, cx: &App) -> AnyElement {
 		let words = match &capture.taken {
 			Some(key) => {
 				let owner = state.shortcuts.owner(key).unwrap_or_default();
-				format!("{key} is the key for \"{}\"", state.action_text(owner))
+				format!(
+					"{} is the key for \"{}\"",
+					keys::label(key),
+					state.action_text(owner)
+				)
 			}
 			None => "Press the new key, or Esc to cancel".to_owned(),
 		};
@@ -1244,14 +1248,17 @@ fn shortcut_field(ctx: &Ctx, name: &'static str, cx: &App) -> AnyElement {
 			.child(div().text_sm().child(words))
 			.children(capture.taken.clone().map(|key| {
 				let ctx = ctx.clone();
-				button("take-key", format!("Take {key}"))
+				button("take-key", format!("Take {}", keys::label(&key)))
 					.on_click(move |_, _, cx| finish_capture(&ctx, &key, cx))
 			}))
 			.when(capture.taken.is_none() && !capture.old.is_empty(), |row| {
 				let ctx = ctx.clone();
 				row.child(
-					button("remove-key", format!("Remove {}", capture.old))
-						.on_click(move |_, _, cx| finish_capture(&ctx, "", cx)),
+					button(
+						"remove-key",
+						format!("Remove {}", keys::label(&capture.old)),
+					)
+					.on_click(move |_, _, cx| finish_capture(&ctx, "", cx)),
 				)
 			})
 			.child(
@@ -1286,7 +1293,7 @@ fn shortcut_field(ctx: &Ctx, name: &'static str, cx: &App) -> AnyElement {
 				let label = if key.is_empty() {
 					"+".to_owned()
 				} else {
-					key.clone()
+					keys::label(&key)
 				};
 				button(SharedString::from(format!("{name}-{index}")), label).on_click(
 					move |_, window, cx| start_capture(&ctx, name, key.clone(), window, cx),
@@ -1315,7 +1322,7 @@ fn start_capture(ctx: &Ctx, action: &'static str, old: String, window: &mut Wind
 		cx.stop_propagation();
 		let key = keys::text(&event.keystroke);
 		let owner = ctx.state.read(cx).shortcuts.owner(&key);
-		if key == "Esc" {
+		if key == "escape" {
 			// Not from inside the listener itself, which this drops.
 			cx.defer(move |cx| {
 				ctx.capture.take();

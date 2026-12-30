@@ -23,7 +23,7 @@ use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::video::mpv::{self, Listener};
 use crate::video::{self, Mailbox, Message, Remote, Video};
-use crate::{actions, format, media, theme};
+use crate::{actions, format, keys, media, theme};
 
 /// How long a short message stays, such as the new volume.
 const MESSAGE_TIME: Duration = Duration::from_millis(1500);
@@ -648,7 +648,7 @@ impl AppState {
 
 	pub fn with_shortcut(&self, words: &str, name: &str) -> String {
 		match self.shortcuts.keys(name).first() {
-			Some(key) => format!("{words} ({key})"),
+			Some(key) => format!("{words} ({})", keys::label(key)),
 			None => words.to_owned(),
 		}
 	}
@@ -662,7 +662,10 @@ impl AppState {
 
 	/// The first key of an action, to show in menus.
 	pub fn first_key(&self, name: &str) -> Option<String> {
-		self.shortcuts.keys(name).into_iter().next()
+		self.shortcuts
+			.keys(name)
+			.first()
+			.map(|key| keys::label(key))
 	}
 
 	/// Changes the settings and shows the result at once. `tick` saves them.

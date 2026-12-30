@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::{self, ACTIONS};
-use crate::store;
+use crate::{keys, store};
 
 const FILE: &str = "shortcuts.json";
 
@@ -65,7 +65,8 @@ impl Changes {
 	fn cleaned(mut self) -> Self {
 		let mut seen = HashSet::new();
 		self.keys.retain(|name, keys| {
-			keys.retain(|key| !key.is_empty() && seen.insert(key.clone()));
+			*keys = keys.iter().filter_map(|key| keys::tidy(key)).collect();
+			keys.retain(|key| seen.insert(key.clone()));
 			actions::find(name).is_some()
 		});
 		self.mouse.retain(|name, action| {
@@ -228,42 +229,42 @@ mod tests {
 	#[test]
 	fn a_key_can_be_added_changed_and_removed() {
 		let mut changes = Changes::default();
-		changes.replace_key("mute", "", "M");
-		assert_eq!(changes.keys_of("mute"), ["V", "M"]);
-		changes.replace_key("mute", "V", "Ctrl+M");
-		assert_eq!(changes.keys_of("mute"), ["Ctrl+M", "M"]);
-		changes.replace_key("mute", "Ctrl+M", "");
-		changes.replace_key("mute", "M", "");
+		changes.replace_key("mute", "", "m");
+		assert_eq!(changes.keys_of("mute"), ["v", "m"]);
+		changes.replace_key("mute", "v", "ctrl-m");
+		assert_eq!(changes.keys_of("mute"), ["ctrl-m", "m"]);
+		changes.replace_key("mute", "ctrl-m", "");
+		changes.replace_key("mute", "m", "");
 		assert!(changes.keys_of("mute").is_empty());
 	}
 
 	#[test]
 	fn a_key_is_taken_from_its_old_action() {
 		let mut changes = Changes::default();
-		changes.replace_key("stop", "", "V");
-		assert_eq!(changes.owner("V"), Some("stop"));
+		changes.replace_key("stop", "", "v");
+		assert_eq!(changes.owner("v"), Some("stop"));
 		assert!(changes.keys_of("mute").is_empty());
 		// Taking it back leaves nothing changed.
-		changes.replace_key("mute", "", "V");
+		changes.replace_key("mute", "", "v");
 		assert_eq!(changes, Changes::default());
 	}
 
 	#[test]
 	fn resetting_does_not_give_a_key_two_actions() {
 		let mut changes = Changes::default();
-		changes.replace_key("mute", "V", "M");
-		changes.replace_key("stop", "", "V");
+		changes.replace_key("mute", "v", "m");
+		changes.replace_key("stop", "", "v");
 		changes.keys.remove("mute");
 		assert!(changes.keys_of("mute").is_empty());
 		changes.keys.remove("stop");
-		assert_eq!(changes.keys_of("mute"), ["V"]);
+		assert_eq!(changes.keys_of("mute"), ["v"]);
 	}
 
 	#[test]
 	fn choosing_the_same_key_again_changes_nothing() {
 		let mut changes = Changes::default();
-		changes.replace_key("mute", "V", "V");
-		changes.replace_key("mute", "", "V");
+		changes.replace_key("mute", "v", "v");
+		changes.replace_key("mute", "", "v");
 		assert_eq!(changes, Changes::default());
 	}
 
@@ -278,12 +279,12 @@ mod tests {
 
 	#[test]
 	fn mistakes_in_the_file_are_dropped() {
-		let text = r#"{"keys": {"nonsense": ["X"], "mute": ["M", ""], "stop": ["M", "B"]},
+		let text = r#"{"keys": {"nonsense": ["x"], "mute": ["m", "", "Ctrl+M"], "stop": ["m", "b"]},
 			"mouse": {"Left": "nonsense", "Nose": "mute", "Right": ""}}"#;
 		let changes: Changes = serde_json::from_str(text).expect("the text is valid");
 		let changes = changes.cleaned();
-		assert_eq!(changes.keys_of("mute"), ["M"]);
-		assert_eq!(changes.keys_of("stop"), ["B"]);
+		assert_eq!(changes.keys_of("mute"), ["m"]);
+		assert_eq!(changes.keys_of("stop"), ["b"]);
 		assert_eq!(changes.mouse_action("Left"), "playPause");
 		assert_eq!(changes.mouse_action("Right"), "");
 		assert_eq!(changes.mouse.len(), 1);

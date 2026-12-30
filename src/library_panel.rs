@@ -391,13 +391,13 @@ impl LibraryPanel {
 		}
 		let cursor = self.tree.cursor_row();
 		match key {
-			"F5" => self.refresh(cx),
-			"Ctrl+Right" => self.expand_all(cx),
-			"Ctrl+Left" => self.collapse_all(cx),
+			"f5" => self.refresh(cx),
+			"ctrl-right" => self.expand_all(cx),
+			"ctrl-left" => self.collapse_all(cx),
 			// There it leaves full screen.
-			"Esc" if window.is_fullscreen() => return false,
-			"Esc" => window.focus(&self.video_focus, cx),
-			"D" | "Right" => {
+			"escape" if window.is_fullscreen() => return false,
+			"escape" => window.focus(&self.video_focus, cx),
+			"d" | "right" => {
 				if let Some(row) = cursor {
 					if self.tree.rows()[row].open {
 						// Go on to the first thing inside.
@@ -410,7 +410,7 @@ impl LibraryPanel {
 					}
 				}
 			}
-			"A" | "Left" => {
+			"a" | "left" => {
 				if let Some(row) = cursor {
 					if self.tree.rows()[row].open {
 						self.tree.close(row);
@@ -420,12 +420,12 @@ impl LibraryPanel {
 					}
 				}
 			}
-			"F" | "Return" => {
+			"f" | "enter" => {
 				if let Some(row) = cursor {
 					self.play(row, cx);
 				}
 			}
-			"Alt+E" | "Ctrl+Return" => {
+			"alt-e" | "ctrl-enter" => {
 				if let Some(row) = cursor {
 					self.add_to_playlist(row, cx);
 				}
@@ -441,12 +441,12 @@ impl LibraryPanel {
 		let page = (height / ROW_HEIGHT - 1.0).max(1.0) as isize;
 		let all = isize::try_from(self.tree.rows().len()).unwrap_or(0);
 		Some(match key {
-			"W" | "Up" => -1,
-			"S" | "Down" => 1,
-			"PgUp" => -page,
-			"PgDown" => page,
-			"Home" => -all,
-			"End" => all,
+			"w" | "up" => -1,
+			"s" | "down" => 1,
+			"pageup" => -page,
+			"pagedown" => page,
+			"home" => -all,
+			"end" => all,
 			_ => return None,
 		})
 	}
@@ -510,10 +510,10 @@ impl LibraryPanel {
 		};
 		let mut groups = vec![
 			vec![
-				Self::item(play, "F", cx, on_cursor(Self::play)),
+				Self::item(play, "f", cx, on_cursor(Self::play)),
 				Self::item(
 					"Add to Playlist",
-					"Alt+E",
+					"alt-e",
 					cx,
 					on_cursor(Self::add_to_playlist),
 				),
@@ -523,7 +523,7 @@ impl LibraryPanel {
 					let path = path.clone();
 					move |_, cx| cx.reveal_path(Path::new(&path))
 				}),
-				Self::item("Refresh", "F5", cx, Self::refresh),
+				Self::item("Refresh", "f5", cx, Self::refresh),
 			],
 		];
 		if kind != Kind::File {
@@ -551,9 +551,9 @@ impl LibraryPanel {
 		let groups = vec![
 			vec![add],
 			vec![
-				Self::item("Expand All Folders", "Ctrl+Right", cx, Self::expand_all)
+				Self::item("Expand All Folders", "ctrl-right", cx, Self::expand_all)
 					.disabled(is_empty),
-				Self::item("Collapse All Folders", "Ctrl+Left", cx, Self::collapse_all)
+				Self::item("Collapse All Folders", "ctrl-left", cx, Self::collapse_all)
 					.disabled(is_empty),
 			],
 		];
@@ -583,7 +583,7 @@ impl LibraryPanel {
 	) -> PopupMenuItem {
 		let this = cx.entity().downgrade();
 		PopupMenuItem::new(label)
-			.keys((!keys.is_empty()).then(|| keys.to_owned()))
+			.keys((!keys.is_empty()).then(|| keys::label(keys)))
 			.on_click(move |_, cx| {
 				let _ = this.update(cx, |this, cx| run(this, cx));
 			})

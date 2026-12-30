@@ -470,7 +470,7 @@ impl PlaylistPanel {
 		cx: &mut Context<Self>,
 	) -> bool {
 		let key = keys::text(key);
-		let (name, how) = match key.strip_prefix("Shift+") {
+		let (name, how) = match key.strip_prefix("shift-") {
 			Some(name) => (name, Select::Range),
 			None => (key.as_str(), Select::Only),
 		};
@@ -480,27 +480,27 @@ impl PlaylistPanel {
 		}
 		let visible = self.state.read(cx).library.visible;
 		match key.as_str() {
-			"F" | "Return" => {
+			"f" | "enter" => {
 				let cursor = self.state.read(cx).playlist().cursor_row();
 				if let Some(row) = cursor {
 					self.state.update(cx, |state, cx| state.play_row(row, cx));
 				}
 			}
-			"Q" | "E" => self
+			"q" | "e" => self
 				.state
-				.update(cx, |state, cx| state.change_tab(key == "E", cx)),
-			"X" | "Del" => self.edit(Playlist::remove_selected, cx),
-			"F2" => self.ask_to_rename_tab(visible, window, cx),
-			"Esc" if self.searching => self.close_search(window, cx),
+				.update(cx, |state, cx| state.change_tab(key == "e", cx)),
+			"x" | "delete" => self.edit(Playlist::remove_selected, cx),
+			"f2" => self.ask_to_rename_tab(visible, window, cx),
+			"escape" if self.searching => self.close_search(window, cx),
 			// There it leaves full screen.
-			"Esc" if window.is_fullscreen() => return false,
-			"Esc" => window.focus(&self.video_focus, cx),
-			"Ctrl+A" => self.browse(|list| list.select_all(true), cx),
-			"Ctrl+F" => self.open_search(window, cx),
-			"Ctrl+T" => self.ask_for_new_tab(window, cx),
-			"Ctrl+W" => self.ask_to_remove_tab(visible, window, cx),
-			"Alt+Shift+W" | "Alt+Shift+S" => {
-				self.edit(|list| list.move_selected(key == "Alt+Shift+S"), cx);
+			"escape" if window.is_fullscreen() => return false,
+			"escape" => window.focus(&self.video_focus, cx),
+			"ctrl-a" => self.browse(|list| list.select_all(true), cx),
+			"ctrl-f" => self.open_search(window, cx),
+			"ctrl-t" => self.ask_for_new_tab(window, cx),
+			"ctrl-w" => self.ask_to_remove_tab(visible, window, cx),
+			"alt-shift-w" | "alt-shift-s" => {
+				self.edit(|list| list.move_selected(key == "alt-shift-s"), cx);
 			}
 			_ => return false,
 		}
@@ -513,12 +513,12 @@ impl PlaylistPanel {
 		let page = (height / ROW_HEIGHT - 1.0).max(1.0) as isize;
 		let all = isize::try_from(self.state.read(cx).playlist().items.len()).unwrap_or(0);
 		Some(match key {
-			"W" | "Up" => -1,
-			"S" | "Down" => 1,
-			"PgUp" => -page,
-			"PgDown" => page,
-			"Home" => -all,
-			"End" => all,
+			"w" | "up" => -1,
+			"s" | "down" => 1,
+			"pageup" => -page,
+			"pagedown" => page,
+			"home" => -all,
+			"end" => all,
 			_ => return None,
 		})
 	}
@@ -705,7 +705,7 @@ impl PlaylistPanel {
 	) -> PopupMenuItem {
 		let this = cx.entity().downgrade();
 		PopupMenuItem::new(label)
-			.keys((!keys.is_empty()).then(|| keys.to_owned()))
+			.keys((!keys.is_empty()).then(|| keys::label(keys)))
 			.on_click(move |window, cx| {
 				let _ = this.update(cx, |this, cx| run(this, window, cx));
 			})
@@ -727,7 +727,7 @@ impl PlaylistPanel {
 			.is_some();
 		let groups = vec![
 			vec![
-				Self::item("Play", "F", cx, move |this, _, cx| {
+				Self::item("Play", "f", cx, move |this, _, cx| {
 					if let Some(row) = row {
 						this.state.update(cx, |state, cx| state.play_row(row, cx));
 					}
@@ -735,7 +735,7 @@ impl PlaylistPanel {
 				.disabled(row.is_none()),
 			],
 			vec![
-				Self::item("Select All", "Ctrl+A", cx, |this, _, cx| {
+				Self::item("Select All", "ctrl-a", cx, |this, _, cx| {
 					this.browse(|list| list.select_all(true), cx);
 				}),
 				Self::item("Invert Selection", "", cx, |this, _, cx| {
@@ -747,15 +747,15 @@ impl PlaylistPanel {
 				.disabled(!plays),
 			],
 			vec![
-				Self::item("Move Up", "Alt+Shift+W", cx, |this, _, cx| {
+				Self::item("Move Up", "alt-shift-w", cx, |this, _, cx| {
 					this.edit(|list| list.move_selected(false), cx);
 				})
 				.disabled(none || !can_move),
-				Self::item("Move Down", "Alt+Shift+S", cx, |this, _, cx| {
+				Self::item("Move Down", "alt-shift-s", cx, |this, _, cx| {
 					this.edit(|list| list.move_selected(true), cx);
 				})
 				.disabled(none || !can_move),
-				Self::item("Remove from Playlist", "X", cx, |this, _, cx| {
+				Self::item("Remove from Playlist", "x", cx, |this, _, cx| {
 					this.edit(Playlist::remove_selected, cx);
 				})
 				.disabled(none),
@@ -787,8 +787,8 @@ impl PlaylistPanel {
 		cx.stop_propagation();
 		let groups = vec![
 			vec![
-				Self::item("New Playlist…", "Ctrl+T", cx, Self::ask_for_new_tab),
-				Self::item("Rename…", "F2", cx, move |this, window, cx| {
+				Self::item("New Playlist…", "ctrl-t", cx, Self::ask_for_new_tab),
+				Self::item("Rename…", "f2", cx, move |this, window, cx| {
 					this.ask_to_rename_tab(tab, window, cx);
 				})
 				.disabled(tab == 0),
@@ -800,7 +800,7 @@ impl PlaylistPanel {
 				}),
 			],
 			vec![
-				Self::item("Remove…", "Ctrl+W", cx, move |this, window, cx| {
+				Self::item("Remove…", "ctrl-w", cx, move |this, window, cx| {
 					this.ask_to_remove_tab(tab, window, cx);
 				})
 				.disabled(tab == 0),
@@ -881,8 +881,8 @@ impl PlaylistPanel {
 		let groups = vec![
 			vec![action("addFiles"), action("addFolder")],
 			vec![
-				Self::item("New Playlist…", "Ctrl+T", cx, Self::ask_for_new_tab),
-				Self::item("Search…", "Ctrl+F", cx, Self::open_search),
+				Self::item("New Playlist…", "ctrl-t", cx, Self::ask_for_new_tab),
+				Self::item("Search…", "ctrl-f", cx, Self::open_search),
 				action("savePlaylist").disabled(is_empty),
 				Self::item("Scroll to Playing File", "", cx, |this, _, cx| {
 					this.show_playing(cx);

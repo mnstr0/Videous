@@ -596,7 +596,7 @@ impl Workspace {
 		}
 		let key = keys::text(&event.keystroke);
 		let Some(action) = self.state.read(cx).shortcuts.owner(&key) else {
-			if key == "F10" {
+			if key == "f10" {
 				cx.stop_propagation();
 				self.menu_bar
 					.update(cx, |menus, cx| menus.toggle_from_keyboard(window, cx));
