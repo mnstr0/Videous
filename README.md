@@ -1,4 +1,4 @@
-# Videous
+# Videous <small><i>(vih-dee-OHS)</i></small>
 
 A local video player for Linux, written in Rust and QML, and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, color themes, and the `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
 
@@ -83,6 +83,13 @@ cargo run --release                      # open the player
 cargo run --release -- film.mkv ~/Videos # open files and folders
 ```
 
+### Desktop integration
+
+```bash
+./scripts/install-desktop.sh            # build and install to ~/.local/bin, plus launcher entry and icon
+./scripts/install-desktop.sh --remove   # uninstall (keeps your settings and playlists)
+```
+
 ### Troubleshooting
 
 - **The picture looks wrong:** set Settings → Playback → Hardware decoding to **Compatible**, or to **Off** to use the processor.
@@ -149,7 +156,10 @@ Each action, such as "Mute", has its name and default keys in `src/actions.rs`, 
 cargo fmt
 cargo clippy --all-targets -- -D warnings
 cargo test
+cargo build && scripts/smoke-test.sh   # opens a hidden window and plays a video
 ```
+
+GitHub runs the same checks on Ubuntu 26.04 for every pull request into `main` and every commit pushed to it (`.github/workflows/test.yml`).
 
 After changing dependencies, run `scripts/update-crate-licenses.py`. Merging a pull request that raises the version makes a release; see [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -182,6 +192,8 @@ Thank you to everyone who builds and maintains them, and to the authors of the R
 ## License
 
 Licensed under the GNU General Public License, version 3 or later ([`LICENSE`](LICENSE)).
+
+**Forks:** you're welcome to fork Videous, but please give your fork a different name and logo, and don't present it as the official Videous or as made or endorsed by its author. Saying your project is "based on Videous", with a link back here, is fine and appreciated.
 
 Work from other projects stays under its own license:
 
