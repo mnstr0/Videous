@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Exclusive output: mpv plays straight to a sound card while a file plays, and PipeWire gets
-//! the card back when the file is paused or closed, so that other apps can use it.
+//! Exclusive output: mpv plays straight to a sound card while a file plays. PipeWire gets the
+//! card back when the file is closed, or paused while the window is inactive, so that other apps
+//! can use it.
 //!
 //! A card can only be open once. So before it changes hands, mpv has to be off the old output,
 //! and `current-ao` says when it is. In between, mpv plays to its `null` output, which is silent,
@@ -51,6 +52,8 @@ pub struct Exclusive {
 	refused: bool,
 	/// The file is paused, so others can use the card. mpv stays silent until it is ours again.
 	resting: bool,
+	/// The user is in this window. The card stays ours during a pause then.
+	window_active: bool,
 	/// The device that mpv was last told to use. Empty until the first time.
 	device: String,
 	/// Where the volume bar is while it moves the card's own volume.
@@ -131,8 +134,17 @@ impl AppState {
 		self.follow_card(cx);
 	}
 
+	/// The user came to the window or left it.
+	pub fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
+		if self.exclusive.window_active != active {
+			self.exclusive.window_active = active;
+			self.follow_card(cx);
+			cx.notify();
+		}
+	}
+
 	/// Does what is next on the way to the wanted card. Call this after every change that
-	/// matters: the settings, the open file, and mpv's output.
+	/// matters: the settings, the open file, mpv's output, and whether the window is active.
 	///
 	/// The window waits while a card changes hands. That takes a few milliseconds, or up to two
 	/// seconds if another program doesn't answer.
@@ -364,9 +376,11 @@ impl AppState {
 		}
 	}
 
-	/// Lets others use the card once a pause has lasted a moment.
+	/// Lets others use the card once a pause has lasted a moment in an inactive window.
 	fn watch_pause(&mut self, cx: &mut Context<Self>) {
-		if self.exclusive.held.is_none() || self.exclusive.resting || !self.on_pause() {
+		let exclusive = &self.exclusive;
+		let needed = exclusive.window_active || !self.on_pause();
+		if exclusive.held.is_none() || exclusive.resting || needed {
 			self.exclusive.pausing = None;
 		} else if self.exclusive.pausing.is_none() {
 			self.exclusive.pausing = Some(cx.spawn(async move |this, cx| {

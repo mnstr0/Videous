@@ -192,9 +192,12 @@ impl Workspace {
 			cx.observe_window_bounds(window, Self::remember_size),
 			cx.observe_window_activation(window, |this, window, cx| {
 				// The user may have changed files on a network drive, which isn't reported.
-				if window.is_window_active() {
+				let active = window.is_window_active();
+				if active {
 					this.library.update(cx, |library, cx| library.check(cx));
 				}
+				this.state
+					.update(cx, |state, cx| state.set_window_active(active, cx));
 			}),
 			cx.observe_window_visibility(window, |this, visibility, _, cx| {
 				let hidden = !visibility.is_visible();
@@ -229,6 +232,10 @@ impl Workspace {
 			title: String::new(),
 			_subscriptions: subscriptions,
 		};
+		let active = window.is_window_active();
+		workspace
+			.state
+			.update(cx, |state, cx| state.set_window_active(active, cx));
 		workspace.follow_state(window, cx);
 		workspace
 	}

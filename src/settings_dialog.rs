@@ -1000,7 +1000,8 @@ fn audio(ctx: &Ctx, cx: &App) -> SettingPage {
 					.description(
 						"Plays straight to the sound card, so that a DAC gets the file's own samples \
 					 (bit-perfect). While a file plays, other apps can't use the card and the \
-					 desktop's volume has no effect on it. They get it back when you pause.",
+					 desktop's volume has no effect on it. They get it back when you stop, or \
+					 pause and switch to another window.",
 					),
 				)
 				.item(card_choice(ctx, cx)),
