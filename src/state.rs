@@ -11,6 +11,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{AppContext, Context, SharedString};
 use serde_json::Value;
 
+use crate::awake::Awake;
 use crate::exclusive::Exclusive;
 use crate::history::History;
 use crate::library::Library;
@@ -55,6 +56,7 @@ pub struct AppState {
 	pub checks: Checks,
 	pub player: Player,
 	pub exclusive: Exclusive,
+	awake: Awake,
 	/// Dropped before the video, so mpv is quiet by then.
 	listener: Option<Listener>,
 	pub(crate) video: Option<Video>,
@@ -150,6 +152,7 @@ impl AppState {
 			checks: Checks::default(),
 			player,
 			exclusive: Exclusive::default(),
+			awake: Awake::new(cx.background_executor()),
 			listener: Some(listener),
 			video: None,
 			previews: Previews::default(),
@@ -329,6 +332,7 @@ impl AppState {
 
 	fn tick(&mut self, second: u32, cx: &mut Context<Self>) {
 		self.player.ask_for_decoder();
+		self.awake.follow(&self.player);
 		self.close_unused_preview(cx);
 		if self.player.playing() && second.is_multiple_of(SAVE_POSITION_EVERY) {
 			self.remember_position();

@@ -41,8 +41,8 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 image = { version = "0.25", default-features = false }
 # Channels from other threads to the window.
 futures = "0.3"
-# Moves files to the trash through the desktop. GPUI uses the same version for file dialogs.
-ashpd = { version = "0.13", default-features = false, features = ["async-io", "trash"] }
+# Moves files to the trash and keeps the computer awake, through the desktop. GPUI uses the same version for file dialogs.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "inhibit", "trash"] }
 # The sound cards' own volume controls, for exclusive output.
 alsa = "0.11"
 # Asks PipeWire for a sound card over the desktop's message bus. GPUI uses the same version.

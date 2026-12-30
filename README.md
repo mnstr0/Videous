@@ -21,6 +21,7 @@ A local video player for Linux, written in Rust and modeled on KDE's [Haruna](ht
 - **Exclusive output:** bypasses PipeWire and plays straight to the sound card, so a DAC gets the file's own samples. The status bar shows whether it does, and what changes them if not
 - Continues each file where you stopped
 - Small preview pictures above the seek bar
+- Keeps the screen on during a video, and the computer awake during music, until you pause or stop
 - Changing the speed, stepping frame by frame, and screenshots as PNG, JPEG or WebP
 
 **Audio tracks and subtitles**

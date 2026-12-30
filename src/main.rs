@@ -4,6 +4,7 @@ mod about;
 mod about_dialog;
 mod actions;
 mod ask;
+mod awake;
 mod card_volume;
 mod exclusive;
 mod format;
