@@ -21,6 +21,7 @@ mod playlist;
 mod playlist_panel;
 mod playlists;
 mod pointer;
+mod preview;
 mod reservation;
 mod settings;
 mod settings_dialog;

@@ -307,3 +307,135 @@ unsafe fn find_config(display: Raw, gles: bool, depth: Depth) -> Option<Raw> {
 		}
 	})
 }
+
+const FRAMEBUFFER: u32 = 0x8D40;
+const RENDERBUFFER: u32 = 0x8D41;
+const COLOR_ATTACHMENT0: u32 = 0x8CE0;
+const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
+const RGBA8: u32 = 0x8058;
+const RGBA: u32 = 0x1908;
+const UNSIGNED_BYTE: u32 = 0x1401;
+
+/// The OpenGL functions that `Offscreen` needs. mpv finds its own.
+struct Functions {
+	gen_framebuffers: unsafe extern "C" fn(c_int, *mut u32),
+	bind_framebuffer: unsafe extern "C" fn(u32, u32),
+	check_framebuffer_status: unsafe extern "C" fn(u32) -> u32,
+	gen_renderbuffers: unsafe extern "C" fn(c_int, *mut u32),
+	bind_renderbuffer: unsafe extern "C" fn(u32, u32),
+	renderbuffer_storage: unsafe extern "C" fn(u32, u32, c_int, c_int),
+	framebuffer_renderbuffer: unsafe extern "C" fn(u32, u32, u32, u32),
+	read_pixels: unsafe extern "C" fn(c_int, c_int, c_int, c_int, u32, u32, *mut c_void),
+}
+
+/// # Safety
+/// `F` must be the type of the OpenGL function with this name.
+unsafe fn function<F: Copy>(name: &CStr) -> Result<F, String> {
+	const { assert!(size_of::<F>() == size_of::<Raw>()) };
+	// SAFETY: the name ends with a zero byte. A function pointer is as large as any other, and
+	// the caller knows its type.
+	unsafe {
+		let address = eglGetProcAddress(name.as_ptr());
+		if address.is_null() {
+			return Err(format!("OpenGL has no {}", name.to_string_lossy()));
+		}
+		Ok(std::mem::transmute_copy(&address))
+	}
+}
+
+/// A picture in the graphics card's memory that no window shows. It is freed together with its
+/// `Graphics`.
+pub struct Offscreen<'a> {
+	functions: Functions,
+	pub framebuffer: u32,
+	renderbuffer: u32,
+	pub size: (i32, i32),
+	_graphics: &'a Graphics,
+}
+
+impl<'a> Offscreen<'a> {
+	pub const FORMAT: u32 = RGBA8;
+
+	/// Makes OpenGL usable on this thread without a surface.
+	pub fn new(graphics: &'a Graphics) -> Result<Self, String> {
+		// SAFETY: the types are those of the OpenGL standard. The context is active before the
+		// functions are used, and each of the two numbers has room for one name.
+		unsafe {
+			let (display, context) = (graphics.display, graphics.context);
+			if eglMakeCurrent(display, null_mut(), null_mut(), context) == 0 {
+				return Err(problem("OpenGL can't draw without a window"));
+			}
+			let functions = Functions {
+				gen_framebuffers: function(c"glGenFramebuffers")?,
+				bind_framebuffer: function(c"glBindFramebuffer")?,
+				check_framebuffer_status: function(c"glCheckFramebufferStatus")?,
+				gen_renderbuffers: function(c"glGenRenderbuffers")?,
+				bind_renderbuffer: function(c"glBindRenderbuffer")?,
+				renderbuffer_storage: function(c"glRenderbufferStorage")?,
+				framebuffer_renderbuffer: function(c"glFramebufferRenderbuffer")?,
+				read_pixels: function(c"glReadPixels")?,
+			};
+			let (mut framebuffer, mut renderbuffer) = (0, 0);
+			(functions.gen_framebuffers)(1, &mut framebuffer);
+			(functions.gen_renderbuffers)(1, &mut renderbuffer);
+			Ok(Self {
+				functions,
+				framebuffer,
+				renderbuffer,
+				size: (0, 0),
+				_graphics: graphics,
+			})
+		}
+	}
+
+	pub fn resize(&mut self, size: (i32, i32)) -> Result<(), String> {
+		if self.size == size {
+			return Ok(());
+		}
+		let gl = &self.functions;
+		// SAFETY: both names are valid, and the context is active on this thread, as
+		// `Graphics` can't leave it.
+		let status = unsafe {
+			(gl.bind_renderbuffer)(RENDERBUFFER, self.renderbuffer);
+			(gl.renderbuffer_storage)(RENDERBUFFER, RGBA8, size.0, size.1);
+			(gl.bind_renderbuffer)(RENDERBUFFER, 0);
+			(gl.bind_framebuffer)(FRAMEBUFFER, self.framebuffer);
+			(gl.framebuffer_renderbuffer)(
+				FRAMEBUFFER,
+				COLOR_ATTACHMENT0,
+				RENDERBUFFER,
+				self.renderbuffer,
+			);
+			let status = (gl.check_framebuffer_status)(FRAMEBUFFER);
+			(gl.bind_framebuffer)(FRAMEBUFFER, 0);
+			status
+		};
+		if status != FRAMEBUFFER_COMPLETE {
+			return Err(format!("OpenGL can't draw into memory ({status:#x})"));
+		}
+		self.size = size;
+		Ok(())
+	}
+
+	/// Copies the picture: blue, green, red and opacity of each pixel, from the top left.
+	pub fn read(&self) -> Vec<u8> {
+		let (width, height) = self.size;
+		let pixels = width.unsigned_abs() as usize * height.unsigned_abs() as usize;
+		let mut bytes = vec![0_u8; pixels * 4];
+		let gl = &self.functions;
+		// SAFETY: the list has room for four bytes for each pixel, which leaves no gaps between
+		// the rows.
+		unsafe {
+			(gl.bind_framebuffer)(FRAMEBUFFER, self.framebuffer);
+			let to = bytes.as_mut_ptr().cast();
+			(gl.read_pixels)(0, 0, width, height, RGBA, UNSIGNED_BYTE, to);
+			(gl.bind_framebuffer)(FRAMEBUFFER, 0);
+		}
+		// OpenGL ES can only give red first.
+		for pixel in bytes.as_chunks_mut::<4>().0 {
+			pixel.swap(0, 2);
+			pixel[3] = 255;
+		}
+		bytes
+	}
+}

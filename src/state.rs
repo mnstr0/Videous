@@ -16,6 +16,7 @@ use crate::history::History;
 use crate::library::Library;
 use crate::player::{self, Change, OBSERVED, Player};
 use crate::playlists::Checks;
+use crate::preview::Previews;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::video::mpv::{self, Listener};
@@ -40,6 +41,7 @@ pub const REPEAT_MODES: [(&str, &str); 4] = [
 enum Report {
 	Mpv(mpv::Event),
 	Video(video::Event),
+	Preview(video::preview::Event),
 }
 
 pub struct AppState {
@@ -55,7 +57,8 @@ pub struct AppState {
 	pub exclusive: Exclusive,
 	/// Dropped before the video, so mpv is quiet by then.
 	listener: Option<Listener>,
-	video: Option<Video>,
+	pub(crate) video: Option<Video>,
+	pub previews: Previews,
 	remote: Remote,
 	mailbox: Option<Mailbox>,
 	reports: UnboundedSender<Report>,
@@ -149,6 +152,7 @@ impl AppState {
 			exclusive: Exclusive::default(),
 			listener: Some(listener),
 			video: None,
+			previews: Previews::default(),
 			remote,
 			mailbox: Some(mailbox),
 			reports,
@@ -205,6 +209,14 @@ impl AppState {
 		self.video.as_mut()
 	}
 
+	/// Passes on what the second player reports.
+	pub fn preview_reports(&self) -> impl Fn(video::preview::Event) + Clone + Send + 'static {
+		let reports = self.reports.clone();
+		move |event| {
+			let _ = reports.unbounded_send(Report::Preview(event));
+		}
+	}
+
 	/// Handles what mpv and the video thread report, several at once if they come quickly.
 	fn follow_reports(mut incoming: UnboundedReceiver<Report>, cx: &mut Context<Self>) {
 		cx.spawn(async move |this, cx| {
@@ -219,6 +231,10 @@ impl AppState {
 						redraw |= match report {
 							Report::Mpv(event) => state.follow_mpv(event, cx),
 							Report::Video(event) => state.follow_video(event, cx),
+							Report::Preview(event) => {
+								state.follow_preview(event, cx);
+								false
+							}
 						};
 					}
 					if redraw {
@@ -313,6 +329,7 @@ impl AppState {
 
 	fn tick(&mut self, second: u32, cx: &mut Context<Self>) {
 		self.player.ask_for_decoder();
+		self.close_unused_preview(cx);
 		if self.player.playing() && second.is_multiple_of(SAVE_POSITION_EVERY) {
 			self.remember_position();
 		}

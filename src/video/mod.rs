@@ -14,6 +14,7 @@
 mod desktop;
 mod egl;
 pub mod mpv;
+pub mod preview;
 
 use std::ffi::c_void;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -23,8 +24,9 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use desktop::{HdrFormat, Layer, Place, Screen};
-use egl::{Depth, EglSurface, Graphics};
+use egl::{Depth, EglSurface, Graphics, Offscreen};
 use mpv::{Mpv, ffi};
+use preview::Preview;
 
 /// What the video thread reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +83,17 @@ impl Waker {
 		unsafe { libc::write(self.0.as_raw_fd(), (&raw const one).cast(), 8) };
 	}
 
+	/// Sleeps until somebody calls `wake`.
+	fn wait(&self) {
+		let mut file = libc::pollfd {
+			fd: self.0.as_raw_fd(),
+			events: libc::POLLIN,
+			revents: 0,
+		};
+		// SAFETY: a list of one open file.
+		unsafe { libc::poll(&mut file, 1, -1) };
+	}
+
 	fn clear(&self) {
 		let mut count = 0_u64;
 		// SAFETY: reads 8 bytes into `count`, without waiting.
@@ -121,13 +134,17 @@ pub fn mailbox() -> Result<(Remote, Mailbox), String> {
 
 /// The video below a window. It ends when this is dropped.
 pub struct Video {
+	/// Uses the display too, so it goes before this does.
+	preview: Option<Preview>,
+	display: Display,
 	layer: Layer,
 	remote: Remote,
 	pixels: (i32, i32),
 	thread: Option<JoinHandle<()>>,
 }
 
-/// Memory addresses of the desktop's display, for the video thread.
+/// The memory address of the desktop's display, for the threads that draw.
+#[derive(Clone, Copy)]
 struct Display(*mut c_void);
 // SAFETY: libwayland's displays may be used from any thread.
 unsafe impl Send for Display {}
@@ -162,6 +179,8 @@ impl Video {
 			})
 			.map_err(|error| error.to_string())?;
 		Ok(Self {
+			preview: None,
+			display,
 			layer,
 			remote,
 			pixels: (0, 0),
@@ -184,8 +203,24 @@ impl Video {
 	}
 }
 
+impl Video {
+	/// Starts the second player, for the pictures above the seek bar.
+	pub fn start_preview(
+		&mut self,
+		report: impl Fn(preview::Event) + Clone + Send + 'static,
+	) -> Result<(), String> {
+		self.preview = Some(Preview::new(self.display, report)?);
+		Ok(())
+	}
+
+	pub fn preview(&self) -> Option<&Preview> {
+		self.preview.as_ref()
+	}
+}
+
 impl Drop for Video {
 	fn drop(&mut self) {
+		self.preview = None;
 		self.remote.send(Message::Stop);
 		if let Some(thread) = self.thread.take() {
 			let _ = thread.join();
@@ -562,6 +597,22 @@ impl Renderer {
 			param(ffi::RENDER_OPENGL_FBO, &mut target),
 			param(ffi::RENDER_FLIP_Y, &mut flip),
 			param(ffi::RENDER_DEPTH, &mut depth),
+			param(ffi::RENDER_BLOCK_FOR_TARGET_TIME, &mut wait),
+			LAST_PARAM,
+		]);
+	}
+
+	fn draw_offscreen(&self, offscreen: &Offscreen) {
+		let mut target = ffi::OpenGlFbo {
+			// `as` is safe: OpenGL counts these from 1.
+			fbo: offscreen.framebuffer as std::ffi::c_int,
+			width: offscreen.size.0,
+			height: offscreen.size.1,
+			internal_format: Offscreen::FORMAT as std::ffi::c_int,
+		};
+		let mut wait = 0;
+		self.render(&mut [
+			param(ffi::RENDER_OPENGL_FBO, &mut target),
 			param(ffi::RENDER_BLOCK_FOR_TARGET_TIME, &mut wait),
 			LAST_PARAM,
 		]);

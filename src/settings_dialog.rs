@@ -37,8 +37,6 @@ const SMALLEST: (f32, f32) = (560.0, 320.0);
 /// Its title and padding.
 const FRAME_HEIGHT: f32 = 72.0;
 const THEME_LIST_HEIGHT: f32 = 230.0;
-/// What a row says while its feature still has to be ported from the Qt version.
-const MISSING: &str = "Not in the GPUI version yet.";
 
 const SUBTITLE_COLORS: [(&str, u32); 6] = [
 	("#ffffff", 0xffffff),
@@ -792,16 +790,24 @@ fn playback(ctx: &Ctx, cx: &App) -> SettingPage {
 				),
 		)
 		.group(
-			SettingGroup::new().title("Seek bar").item(
-				switch(
-					ctx,
-					"Preview pictures",
-					|settings| settings.show_preview,
-					|settings, on| settings.show_preview = on,
+			SettingGroup::new()
+				.title("Seek bar")
+				.item(
+					switch(
+						ctx,
+						"Preview pictures",
+						|settings| settings.show_preview,
+						|settings, on| settings.show_preview = on,
+					)
+					.description("Shows what the video looks like at the time under the mouse."),
 				)
-				.description(MISSING)
-				.disabled(true),
-			),
+				.item(number(
+					ctx,
+					"Picture width",
+					(100.0, 600.0, 20.0),
+					|settings| settings.preview_width.into(),
+					|settings, value| settings.preview_width = value as i32,
+				)),
 		)
 		.group(
 			SettingGroup::new()

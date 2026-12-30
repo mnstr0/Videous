@@ -40,6 +40,8 @@ raw-window-handle = "0.6"
 # Puts the video below the window, and asks for HDR.
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# GPUI takes the pictures above the seek bar as images of this library.
+image = { version = "0.25", default-features = false }
 # Channels from other threads to the window.
 futures = "0.3"
 # Moves files to the trash through the desktop. GPUI uses the same version for file dialogs.

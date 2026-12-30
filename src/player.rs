@@ -124,6 +124,8 @@ pub struct Track {
 	title: String,
 	codec: String,
 	dolby_vision: i64,
+	/// A cover picture or a photo.
+	still: bool,
 }
 
 impl Track {
@@ -138,6 +140,9 @@ impl Track {
 			title: text("title"),
 			codec: text("codec"),
 			dolby_vision: value["dolby-vision-profile"].as_i64().unwrap_or(0),
+			still: ["image", "albumart"]
+				.iter()
+				.any(|key| value[*key].as_bool() == Some(true)),
 		}
 	}
 
@@ -200,6 +205,8 @@ pub struct Player {
 	pub width: i32,
 	pub height: i32,
 	pub frame_rate: f64,
+	/// The width of the picture divided by its height, as it is shown. 0 without video.
+	pub aspect: f64,
 	pub video_codec: String,
 	pub audio_codec: String,
 	pub sample_rate: i32,
@@ -250,6 +257,7 @@ impl Player {
 			width: 0,
 			height: 0,
 			frame_rate: 0.0,
+			aspect: 0.0,
 			video_codec: String::new(),
 			audio_codec: String::new(),
 			sample_rate: 0,
@@ -333,6 +341,14 @@ impl Player {
 			"speed" => self.speed = value.as_f64().unwrap_or(1.0),
 			"video-params" => {
 				self.gamma = value["gamma"].as_str().unwrap_or_default().to_owned();
+				let aspect = value["aspect"].as_f64().unwrap_or(0.0);
+				// Phones store upright videos on their side.
+				let turned = value["rotate"].as_i64().unwrap_or(0) % 180 == 90;
+				self.aspect = if turned && aspect > 0.0 {
+					1.0 / aspect
+				} else {
+					aspect
+				};
 			}
 			_ => {}
 		}
@@ -373,6 +389,13 @@ impl Player {
 
 	pub fn subtitle_tracks(&self) -> Vec<&Track> {
 		self.tracks_of("sub")
+	}
+
+	/// Not true for music with a cover picture.
+	pub fn has_moving_picture(&self) -> bool {
+		self.tracks_of("video")
+			.iter()
+			.any(|track| track.selected && !track.still)
 	}
 
 	/// Whether a sound track of the file is on.

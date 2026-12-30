@@ -16,7 +16,7 @@ use gpui::{
 	KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
 	NavigationDirection, ParentElement, PathPromptOptions, Pixels, Point, Render, ScrollDelta,
 	ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds,
-	anchored, black, canvas, deferred, div, prelude::FluentBuilder, px,
+	anchored, black, canvas, deferred, div, img, prelude::FluentBuilder, px,
 };
 
 use crate::menu_bar::{MenuBar, action_item, fill};
@@ -36,6 +36,8 @@ const TITLE_BAR_HEIGHT: f32 = 34.0;
 const TOOLBAR_HEIGHT: f32 = 36.0;
 const SEEK_BAR_HEIGHT: f32 = 34.0;
 const STATUS_BAR_HEIGHT: f32 = 26.0;
+/// The room around the picture above the seek bar.
+const PREVIEW_EDGE: f32 = 6.0;
 /// The mouse pointer disappears after resting this long over a full screen video.
 const REST: Duration = Duration::from_secs(2);
 /// In full screen, the bars appear when the mouse is this close to the edge.
@@ -835,7 +837,7 @@ impl Workspace {
 	}
 
 	/// Elapsed time, seek bar and total time.
-	fn render_seek_bar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+	fn render_seek_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
 		let theme = cx.theme().clone();
 		let player = &self.state.read(cx).player;
 		let (playing, duration) = (player.playing(), player.duration);
@@ -851,20 +853,65 @@ impl Workspace {
 		let measure = canvas(move |area, _, _| bounds.set(area), |_, (), _, _| {})
 			.absolute()
 			.size_full();
-		let bubble = self.seek_hover.filter(|_| enabled).map(|hover| {
-			let left = self.seek_bounds.get().size.width * hover;
-			div().absolute().left(left).top(px(-26.0)).child(deferred(
-				// Zero wide, so that the text is centred on the mouse.
-				h_flex().w_0().justify_center().child(
-					div()
-						.flex_none()
-						.px(px(6.0))
-						.py(px(2.0))
-						.bg(theme.popover)
-						.border_1()
-						.border_color(theme.border)
-						.corners_sm(&theme)
-						.child(time_at(hover)),
+		// While the handle is held, the mouse may be anywhere.
+		let shown = if self.state.read(cx).is_seeking() {
+			Some(fraction)
+		} else {
+			self.seek_hover
+		};
+		let bubble = shown.filter(|_| enabled).map(|shown| {
+			let time = f64::from(shown) * duration;
+			let scale = window.scale_factor();
+			let (size, picture) = self.state.update(cx, |state, cx| {
+				state.preview_at(time, scale, cx);
+				(state.preview_size(), state.previews.picture.clone())
+			});
+			let look = |bubble: Div| {
+				bubble
+					.flex_none()
+					.bg(theme.popover)
+					.border_1()
+					.border_color(theme.border)
+					.corners_sm(&theme)
+			};
+			let along = self.seek_bounds.get().size.width;
+			let Some((width, height)) = size else {
+				return div()
+					.absolute()
+					.left(along * shown)
+					.top(px(-26.0))
+					.child(deferred(
+						// Zero wide, so that the text is centred on the mouse.
+						h_flex()
+							.w_0()
+							.justify_center()
+							.child(look(div()).px(px(6.0)).py(px(2.0)).child(time_at(shown))),
+					));
+			};
+			// Its padding and border.
+			let whole = px(width + 2.0 * PREVIEW_EDGE);
+			let left = (along * shown - whole / 2.0)
+				.min(along - whole)
+				.max(px(0.0));
+			let picture = picture.map(|picture| img(picture).w(px(width)).h(px(height)));
+			// Zero high, so that it grows up from the bar.
+			div().absolute().left(left).top(px(-6.0)).child(deferred(
+				v_flex().h_0().justify_end().child(
+					look(v_flex())
+						.w(whole)
+						.items_center()
+						.gap_1()
+						.pt(px(PREVIEW_EDGE - 1.0))
+						.pb(px(2.0))
+						.child(
+							div()
+								.flex_none()
+								.w(px(width))
+								.h(px(height))
+								.bg(black())
+								.children(picture),
+						)
+						.child(time_at(shown)),
 				),
 			))
 		});
@@ -1215,7 +1262,7 @@ impl Render for Workspace {
 			v_flex()
 				.flex_none()
 				.w_full()
-				.child(self.render_seek_bar(cx))
+				.child(self.render_seek_bar(window, cx))
 				.child(self.render_status_bar(window, cx))
 		});
 		// In full screen the bars lie over the video, so messages move below them.
