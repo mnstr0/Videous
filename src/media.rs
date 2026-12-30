@@ -198,6 +198,26 @@ pub fn list(folder: &str) -> std::io::Result<Folder> {
 	Ok(found)
 }
 
+/// A folder with its stamp, which was taken before it was read.
+pub type Read = (String, Option<Stamp>, std::io::Result<Folder>);
+
+/// Looks into a folder and all folders inside it.
+pub fn list_all(folder: &str) -> Vec<Read> {
+	let mut found = Vec::new();
+	let mut folders = vec![folder.to_owned()];
+	while let Some(folder) = folders.pop() {
+		let stamp = stamp(&folder);
+		let contents = list(&folder);
+		if let Ok(contents) = &contents {
+			// Links to folders are skipped, because they can lead in circles.
+			let inside = contents.folders.iter();
+			folders.extend(inside.filter(|path| !Path::new(path).is_symlink()).cloned());
+		}
+		found.push((folder, stamp, contents));
+	}
+	found
+}
+
 /// Whether a file is `place` itself, or somewhere inside it if that is a folder.
 pub fn is_inside(file: &str, place: &str, place_is_file: bool) -> bool {
 	if place_is_file {
@@ -558,6 +578,25 @@ mod tests {
 		assert_eq!(found.folders, [path("s 2"), path("s 10")]);
 		assert_eq!(found.files, [path("b.mkv")]);
 		assert!(list(&path("missing")).is_err());
+	}
+
+	#[test]
+	fn lists_every_folder_but_no_circles() {
+		let folder = folder_with("list-all", &["a/b/x.mkv", "c/y.mkv"]);
+		std::os::unix::fs::symlink(&folder.0, folder.0.join("a/circle")).expect("links work");
+		let mut found: Vec<_> = list_all(&text(&folder.0))
+			.into_iter()
+			.map(|(path, _, contents)| (path, contents.expect("it is readable").folders.len()))
+			.collect();
+		found.sort();
+		let path = |name: &str| text(&folder.0.join(name));
+		let expected = [
+			(text(&folder.0), 2),
+			(path("a"), 2),
+			(path("a/b"), 0),
+			(path("c"), 0),
+		];
+		assert_eq!(found, expected);
 	}
 
 	#[test]

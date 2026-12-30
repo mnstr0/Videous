@@ -134,7 +134,7 @@ The keys follow Audious, with the left hand resting on `W A S D`. Every arrow ke
 
 While the playlist has the keyboard, `W` / `S` move through it, `F` or `Enter` plays, `X` or `Delete` removes, `Q` / `E` change tabs, `Ctrl + F` searches and `Alt + Shift + W` / `S` move the selected files.
 
-While the library has the keyboard, `W` / `S` move through it, `D` / `A` open and close folders, `F` or `Enter` plays a folder as a playlist or opens a file, `Alt + E` adds it to the playlist on screen and `F5` reads the folders again.
+While the library has the keyboard, `W` / `S` move through it, `D` / `A` open and close folders, `Ctrl + →` / `Ctrl + ←` expand and collapse them all, `F` or `Enter` plays a folder as a playlist or opens a file, `Alt + E` adds it to the playlist on screen and `F5` reads the folders again.
 
 Over the video, a click plays or pauses, a double-click switches full screen, a right click opens a menu and scrolling changes the volume. The settings list every shortcut and mouse action, and let you change them and the length of each jump.
 

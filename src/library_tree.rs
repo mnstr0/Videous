@@ -105,6 +105,18 @@ impl Tree {
 		}
 	}
 
+	/// Takes what was read from folders of a library, and opens them all.
+	pub fn fill_open(&mut self, library: &str, found: Vec<(String, Option<Folder>)>) {
+		for (path, contents) in found {
+			self.open.insert(Spot {
+				library: library.to_owned(),
+				path: path.clone(),
+			});
+			self.contents.insert(path, contents);
+		}
+		self.rebuild();
+	}
+
 	pub fn close_all(&mut self) {
 		self.open.clear();
 		self.rebuild();
@@ -267,6 +279,19 @@ mod tests {
 		tree.close_all();
 		assert_eq!(shown(&tree), ["films"]);
 		assert_eq!(tree.cursor_row(), Some(0));
+	}
+
+	#[test]
+	fn all_folders_can_open_at_once() {
+		let mut tree = Tree::default();
+		tree.set_libraries(&libraries(&["/films", "/shows"]));
+		let found = vec![
+			("/films".to_owned(), folder(&["/films/a"], &[])),
+			("/films/a".to_owned(), folder(&[], &["/films/a/1.mkv"])),
+		];
+		tree.fill_open("/films", found);
+		assert_eq!(shown(&tree), ["films", " a", "  1.mkv", "shows"]);
+		assert_eq!(tree.open_folders(), ["/films", "/films/a"]);
 	}
 
 	#[test]

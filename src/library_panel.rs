@@ -9,7 +9,7 @@
 //! or add it to the playlist on screen.
 //!
 //! While it has the keyboard, W/S or the up and down keys move between the rows, D and A or the
-//! right and left keys open and close folders, F or Enter plays, Alt+E or Ctrl+Enter adds to the
+//! right and left keys open and close folders (with Ctrl, the arrow keys do that to all), F or Enter plays, Alt+E or Ctrl+Enter adds to the
 //! playlist, and F5 reads the folders again. All other keys do what they always do.
 //!
 //! Changes on the disk show by themselves, because the system reports them.
@@ -71,6 +71,8 @@ pub struct LibraryPanel {
 	/// Open folders whose changes aren't all reported, such as those on network drives.
 	unreported: HashSet<String>,
 	regular_check: Option<Task<()>>,
+	/// Reads whole libraries. Dropping these stops them from opening their folders.
+	expanding: Vec<Task<()>>,
 	scroll: UniformListScrollHandle,
 	scrollbar_dragging: Rc<Cell<bool>>,
 	bounds: Rc<Cell<Bounds<Pixels>>>,
@@ -97,6 +99,7 @@ impl LibraryPanel {
 			watch: None,
 			unreported: HashSet::new(),
 			regular_check: None,
+			expanding: Vec::new(),
 			scroll: UniformListScrollHandle::new(),
 			scrollbar_dragging: Rc::default(),
 			bounds: Rc::default(),
@@ -238,6 +241,7 @@ impl LibraryPanel {
 		} else {
 			self.unreported.insert(path.clone());
 		}
+		let is_new = news.is_some();
 		if let Some((stamp, contents)) = news {
 			if let Err(error) = &contents {
 				log::warn!("cannot read {path}: {error}");
@@ -246,11 +250,16 @@ impl LibraryPanel {
 			self.tree.fill(path.clone(), contents.ok());
 			cx.notify();
 		}
-		if self.changed_meanwhile.remove(&path) {
+		let changed_again = self.changed_meanwhile.remove(&path);
+		if changed_again {
 			self.stamps.remove(&path);
 		}
-		// Folders inside it may be open too.
-		self.read_new(cx);
+		if is_new || changed_again {
+			// Folders inside it may be open too.
+			self.read_new(cx);
+		} else {
+			self.check_unreported(cx);
+		}
 	}
 
 	/// Looks at folders on network drives now and then, but only while one is open. The system
@@ -282,6 +291,40 @@ impl LibraryPanel {
 	fn open(&mut self, row: usize, cx: &mut Context<Self>) {
 		self.tree.open(row);
 		self.read_new(cx);
+		cx.notify();
+	}
+
+	/// Opens every folder of every library. Each library shows once all of it has been read.
+	fn expand_all(&mut self, cx: &mut Context<Self>) {
+		self.expanding.clear();
+		for library in self.tree.libraries().to_vec() {
+			let folder = library.clone();
+			let reading = cx.background_spawn(async move { media::list_all(&folder) });
+			self.expanding.push(cx.spawn(async move |this, cx| {
+				let found = reading.await;
+				let _ = this.update(cx, |this, cx| {
+					let mut folders = Vec::new();
+					for (path, stamp, contents) in found {
+						if let Err(error) = &contents {
+							log::warn!("cannot read {path}: {error}");
+						}
+						this.stamps.insert(path.clone(), stamp);
+						folders.push((path, contents.ok()));
+					}
+					this.tree.fill_open(&library, folders);
+					// Has them watched, and finds what has changed in the meantime.
+					this.check(cx);
+					cx.notify();
+				});
+			}));
+		}
+	}
+
+	fn collapse_all(&mut self, cx: &mut Context<Self>) {
+		self.expanding.clear();
+		self.tree.close_all();
+		self.read_new(cx);
+		self.reveal_cursor();
 		cx.notify();
 	}
 
@@ -340,6 +383,8 @@ impl LibraryPanel {
 		let cursor = self.tree.cursor_row();
 		match key {
 			"F5" => self.refresh(cx),
+			"Ctrl+Right" => self.expand_all(cx),
+			"Ctrl+Left" => self.collapse_all(cx),
 			// There it leaves full screen.
 			"Esc" if window.is_fullscreen() => return false,
 			"Esc" => window.focus(&self.video_focus, cx),
@@ -493,12 +538,10 @@ impl LibraryPanel {
 		let groups = vec![
 			vec![add],
 			vec![
-				Self::item("Refresh", "F5", cx, Self::refresh).disabled(is_empty),
-				Self::item("Close All Folders", "", cx, |this, cx| {
-					this.tree.close_all();
-					cx.notify();
-				})
-				.disabled(is_empty),
+				Self::item("Expand All Folders", "Ctrl+Right", cx, Self::expand_all)
+					.disabled(is_empty),
+				Self::item("Collapse All Folders", "Ctrl+Left", cx, Self::collapse_all)
+					.disabled(is_empty),
 			],
 		];
 		let top = self.bounds.get().top() + px(HEADER_HEIGHT);
@@ -576,6 +619,15 @@ impl LibraryPanel {
 					.on_click(cx.listener(|this, _, window, cx| {
 						this.open_panel_menu(window, cx);
 					})),
+			)
+			.child(
+				Button::new("refresh-library")
+					.icon(IconName::Refresh)
+					.ghost()
+					.small()
+					.disabled(self.tree.rows().is_empty())
+					.when(!menu_is_open, |button| button.tooltip("Refresh (F5)"))
+					.on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
 			)
 	}
 

@@ -52,12 +52,19 @@ pub struct FolderWatch(Arc<Shared>);
 
 struct Shared {
 	inotify: OwnedFd,
+	watches: Mutex<Watches>,
+}
+
+#[derive(Default)]
+struct Watches {
 	/// The folders that each of the system's watches is for.
-	watches: Mutex<HashMap<i32, HashSet<String>>>,
+	folders: HashMap<i32, HashSet<String>>,
+	/// The watch of each folder.
+	numbers: HashMap<String, i32>,
 }
 
 impl Shared {
-	fn watches(&self) -> MutexGuard<'_, HashMap<i32, HashSet<String>>> {
+	fn watches(&self) -> MutexGuard<'_, Watches> {
 		self.watches.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 }
@@ -102,34 +109,42 @@ impl FolderWatch {
 			return false;
 		}
 		let mut watches = self.0.watches();
-		for (other, folders) in watches.iter_mut() {
-			if *other != watch {
-				folders.remove(folder);
-			}
+		watches
+			.folders
+			.entry(watch)
+			.or_default()
+			.insert(folder.to_owned());
+		let before = watches.numbers.insert(folder.to_owned(), watch);
+		if let Some(before) = before.filter(|before| *before != watch) {
+			self.forget(&mut watches, before, folder);
 		}
-		watches.entry(watch).or_default().insert(folder.to_owned());
-		self.drop_unused(&mut watches);
 		drop(watches);
 		!is_remote(&path)
 	}
 
-	/// Stops watching all other folders.
+	/// Stops watching all other folders. The list must be sorted.
 	pub fn keep_only(&self, folders: &[String]) {
 		let mut watches = self.0.watches();
-		for watched in watches.values_mut() {
-			watched.retain(|folder| folders.contains(folder));
+		let gone = watches
+			.numbers
+			.extract_if(|folder, _| folders.binary_search(folder).is_err())
+			.collect::<Vec<_>>();
+		for (folder, watch) in gone {
+			self.forget(&mut watches, watch, &folder);
 		}
-		self.drop_unused(&mut watches);
 	}
 
-	fn drop_unused(&self, watches: &mut HashMap<i32, HashSet<String>>) {
-		watches.retain(|watch, folders| {
-			if folders.is_empty() {
-				// SAFETY: it takes no pointers. The watch may be gone already, which is fine.
-				unsafe { libc::inotify_rm_watch(self.0.inotify.as_raw_fd(), *watch) };
-			}
-			!folders.is_empty()
-		});
+	/// Ends a watch once no folder needs it.
+	fn forget(&self, watches: &mut Watches, watch: i32, folder: &str) {
+		let Some(folders) = watches.folders.get_mut(&watch) else {
+			return;
+		};
+		folders.remove(folder);
+		if folders.is_empty() {
+			watches.folders.remove(&watch);
+			// SAFETY: it takes no pointers. The watch may be gone already, which is fine.
+			unsafe { libc::inotify_rm_watch(self.0.inotify.as_raw_fd(), watch) };
+		}
 	}
 }
 
@@ -174,9 +189,9 @@ fn listen(shared: &Shared, mounts: &File, sender: &UnboundedSender<Change>) {
 				let mut watches = shared.watches();
 				// The system has ended this watch, because the folder is gone.
 				let folders = if kind & libc::IN_IGNORED != 0 {
-					watches.remove(&watch)
+					watches.folders.remove(&watch)
 				} else {
-					watches.get(&watch).cloned()
+					watches.folders.get(&watch).cloned()
 				};
 				changes.extend(folders.into_iter().flatten());
 			}

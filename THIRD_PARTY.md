@@ -71,7 +71,7 @@ them by the `wayland-protocols` library.
 
 <https://lucide.dev>, ISC and MIT licenses, in `assets/icons/LICENSE-LUCIDE`. All icons except
 the window buttons come from here. Audious redrew those in `assets/icons/pixel/`,
-except `library.svg`, which was redrawn for Videous.
+except `library.svg` and `refresh.svg`, which were redrawn for Videous.
 
 ## Color themes
 

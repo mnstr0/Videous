@@ -101,6 +101,8 @@ icons! {
 	PipetteOff => "pipette-off.svg",
 	Play => "play.svg",
 	Plus => "plus.svg",
+	/// Two arrows in a circle: read again.
+	Refresh => "refresh.svg",
 	Repeat => "repeat.svg",
 	Repeat1 => "repeat-1.svg",
 	Shuffle => "shuffle.svg",
