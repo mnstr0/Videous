@@ -192,7 +192,7 @@ It also includes work from:
 - **[MpvQt](https://invent.kde.org/libraries/mpvqt)** by KDE: the drawing of the video follows its code.
 - **Color themes**, converted by Audious from their Zed versions: [Catppuccin](https://github.com/catppuccin/zed), [Dracula](https://github.com/dracula/zed), [Nightfox](https://github.com/cange/nightfox.zed), [Tokyo Night](https://github.com/ssaunderss/zed-tokyo-night) and Zed's own [One Dark and One Light](https://github.com/zed-industries/zed/tree/main/assets/themes/one).
 - **[Lucide](https://lucide.dev)**: most of the icons.
-- **[Wayland protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)**: used for HDR and sharp scaling.
+- **[Wayland protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)**: used for HDR, sharp scaling and the timing of pictures.
 
 And takes inspiration from (only the ideas are borrowed; no code was copied):
 

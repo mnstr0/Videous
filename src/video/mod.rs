@@ -22,12 +22,24 @@ use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use desktop::{HdrFormat, Layer, Place, Screen};
 use egl::{Depth, EglSurface, Graphics, Offscreen};
 use mpv::{Mpv, ffi};
 use preview::Preview;
-use rustix::event::{EventfdFlags, PollFd, PollFlags, eventfd, poll};
+use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+
+/// The longest that mpv waits for a picture to reach the screen. A desktop may say nothing at all
+/// about a window that is covered.
+const LONGEST_WAY: Duration = Duration::from_millis(50);
+
+/// How long mpv may wait for a picture to reach the screen, when a new one comes every `pace`. mpv
+/// does nothing else meanwhile, so with a longer wait it would be late for the next picture, and
+/// leave some out.
+fn longest_way(pace: Duration) -> Duration {
+	(pace / 2).min(LONGEST_WAY)
+}
 
 /// What the video thread reports.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +64,8 @@ pub enum Message {
 	},
 	/// Draw again, even though mpv has nothing new.
 	Redraw,
+	/// Whether nobody can see the window, as when it is minimized.
+	Hidden(bool),
 	/// Whether the user wants HDR.
 	HdrWanted(bool),
 	/// The brightest light in the open video, or 0 if it isn't HDR.
@@ -272,6 +286,12 @@ struct Worker<'a, R: Fn(Event)> {
 	size: (i32, i32),
 	pixels: (i32, i32),
 	hdr: Hdr,
+	hidden: bool,
+	/// The picture on its way to the screen, and when to stop waiting for it.
+	underway: Option<(u64, Instant)>,
+	/// When mpv's last new picture was drawn, and the time between it and the one before.
+	last_new: Instant,
+	pace: Duration,
 	report: &'a R,
 }
 
@@ -292,10 +312,12 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 		screen.ask_about_colors()?;
 		// OpenGL needs a surface, and the surface a size.
 		let mut hdr = Hdr::default();
+		let mut hidden = false;
 		let (size, pixels) = loop {
 			match mailbox.receiver.recv() {
 				Ok(Message::Place { size, pixels }) => break (size, pixels),
 				Ok(Message::HdrWanted(wanted)) => hdr.wanted = wanted,
+				Ok(Message::Hidden(now)) => hidden = now,
 				Ok(Message::Stop) | Err(_) => return Ok(None),
 				Ok(_) => {}
 			}
@@ -318,6 +340,10 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 			size,
 			pixels,
 			hdr,
+			hidden,
+			underway: None,
+			last_new: Instant::now(),
+			pace: Duration::ZERO,
 			report,
 		};
 		worker.draw(false)?;
@@ -332,6 +358,7 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 				return Ok(());
 			};
 			self.screen.dispatch()?;
+			self.follow_picture();
 			self.decide_hdr();
 			if self.renderer.has_picture() {
 				self.draw(true)?;
@@ -355,7 +382,10 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 			PollFd::new(&socket, PollFlags::IN),
 			PollFd::new(&self.mailbox.waker.0, PollFlags::IN),
 		];
-		let _ = poll(&mut files, None);
+		let timeout = self.underway.and_then(|(_, limit)| {
+			Timespec::try_from(limit.saturating_duration_since(Instant::now())).ok()
+		});
+		let _ = poll(&mut files, timeout.as_ref());
 		let news = files[0].revents();
 		if news.intersects(PollFlags::ERR | PollFlags::HUP) {
 			return Err("The connection to the desktop was lost".to_owned());
@@ -376,6 +406,11 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 					redraw = true;
 				}
 				Message::Redraw => redraw = true,
+				Message::Hidden(hidden) => {
+					// Nothing was drawn meanwhile.
+					redraw |= self.hidden && !hidden;
+					self.hidden = hidden;
+				}
 				Message::HdrWanted(wanted) => {
 					self.hdr.wanted = wanted;
 					self.hdr.broken = false;
@@ -386,6 +421,16 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 			}
 		}
 		Next::Continue { redraw }
+	}
+
+	/// Tells mpv once the last picture is on the screen.
+	fn follow_picture(&mut self) {
+		if let Some((picture, limit)) = self.underway
+			&& (self.screen.colors.seen >= picture || Instant::now() >= limit)
+		{
+			self.underway = None;
+			self.renderer.shown();
+		}
 	}
 
 	fn decide_hdr(&mut self) {
@@ -442,9 +487,9 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 
 	/// Shows mpv's picture. A new one waits for the moment it is due.
 	fn draw(&mut self, new: bool) -> Result<(), String> {
-		if self.hdr.awaited > 0 {
-			// Keep the last picture until mpv has the right colors. mpv still has to hear that its
-			// picture was taken, or it would wait.
+		if self.hidden || self.hdr.awaited > 0 {
+			// Keep the last picture while nobody sees it, or until mpv has the right colors. mpv
+			// still has to hear that its picture was taken, or it would wait.
 			self.renderer.skip();
 			return Ok(());
 		}
@@ -465,9 +510,23 @@ impl<'a, R: Fn(Event)> Worker<'a, R> {
 			return Ok(());
 		};
 		self.renderer.draw(surface, new);
+		let now = Instant::now();
+		if new {
+			self.pace = now - self.last_new;
+			self.last_new = now;
+		}
 		self.screen.describe(self.size, self.hdr.format.as_ref());
+		let picture = self.screen.follow_picture();
 		surface.swap()?;
-		self.renderer.shown();
+		match picture {
+			// An earlier picture that is still underway is replaced by this one, and mpv only waits
+			// for one.
+			Some(picture) => {
+				let limit = now + longest_way(self.pace);
+				self.underway.get_or_insert((picture, limit));
+			}
+			None => self.renderer.shown(),
+		}
 		Ok(())
 	}
 
@@ -601,9 +660,12 @@ impl Renderer {
 		]);
 	}
 
+	/// Takes mpv's picture without drawing it.
 	fn skip(&self) {
 		let mut skip = 1;
 		self.render(&mut [param(ffi::RENDER_SKIP_RENDERING, &mut skip), LAST_PARAM]);
+		// Otherwise mpv waits a while for it to be shown.
+		self.shown();
 	}
 
 	fn render(&self, params: &mut [ffi::RenderParam]) {
@@ -615,7 +677,7 @@ impl Renderer {
 		}
 	}
 
-	/// The picture was handed to the desktop.
+	/// The picture is on the screen, or never will be.
 	fn shown(&self) {
 		// SAFETY: the context is valid and belongs to this thread.
 		unsafe { ffi::mpv_render_context_report_swap(self.context) }
@@ -679,6 +741,15 @@ mod tests {
 		// 1 * 1.45 = 1.45 and 4 * 1.45 = 5.8: one more than 3 * 1.45 = 4.35.
 		let (_, pixels) = place(1.0, 0.0, 4.0, 10.0, 1.45);
 		assert_eq!(pixels, (5, 15));
+	}
+
+	#[test]
+	fn waiting_for_the_screen_leaves_time_for_the_next_picture() {
+		let ms = Duration::from_millis;
+		assert_eq!(longest_way(ms(40)), ms(20));
+		assert_eq!(longest_way(ms(8)), ms(4));
+		// After a pause.
+		assert_eq!(longest_way(ms(60_000)), LONGEST_WAY);
 	}
 
 	#[test]

@@ -27,6 +27,14 @@ use wayland_protocols::wp::color_management::v1::client::{
 	wp_image_description_info_v1::{self, WpImageDescriptionInfoV1},
 	wp_image_description_v1::{self, WpImageDescriptionV1},
 };
+use wayland_protocols::wp::content_type::v1::client::{
+	wp_content_type_manager_v1::WpContentTypeManagerV1,
+	wp_content_type_v1::{Type as ContentType, WpContentTypeV1},
+};
+use wayland_protocols::wp::presentation_time::client::{
+	wp_presentation::WpPresentation,
+	wp_presentation_feedback::{self, WpPresentationFeedback},
+};
 use wayland_protocols::wp::single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1;
 use wayland_protocols::wp::viewporter::client::{
 	wp_viewport::WpViewport, wp_viewporter::WpViewporter,
@@ -75,6 +83,10 @@ pub struct Screen {
 	/// How the desktop should understand the video's colors, if it knows more than one way.
 	surface_colors: Option<WpColorManagementSurfaceV1>,
 	pub colors: Colors,
+	/// Tells when a picture has reached the screen, if the desktop can.
+	presentation: Option<WpPresentation>,
+	/// How many pictures were followed to the screen.
+	followed: u64,
 	shown_size: (i32, i32),
 	shown_format: Option<Arc<HdrFormat>>,
 }
@@ -104,6 +116,9 @@ pub unsafe fn attach(display: *mut c_void, window: *mut c_void) -> Result<(Layer
 	let pixels: Option<WpSinglePixelBufferManagerV1> = globals.bind(&handle, 1..=1, ()).ok();
 	let manager: Option<WpColorManagerV1> = globals.bind(&handle, 1..=1, ()).ok();
 
+	let kinds: Option<WpContentTypeManagerV1> = globals.bind(&handle, 1..=1, ()).ok();
+	let presentation: Option<WpPresentation> = globals.bind(&handle, 1..=1, ()).ok();
+
 	let below = |surface: &WlSurface, above: &WlSurface| {
 		let subsurface = subcompositor.get_subsurface(surface, &window, &handle, ());
 		subsurface.place_below(above);
@@ -117,6 +132,13 @@ pub unsafe fn attach(display: *mut c_void, window: *mut c_void) -> Result<(Layer
 	let video = below(&surface, &window);
 	// New pictures appear when they are ready, without waiting for the window to draw.
 	video.set_desync();
+	// Lets the desktop and the screen choose what suits video. It counts from the first picture on.
+	if let Some(kinds) = kinds {
+		kinds
+			.get_surface_content_type(&surface, &handle, ())
+			.set_content_type(ContentType::Video);
+		kinds.destroy();
+	}
 	let backdrop = pixels.map(|pixels| {
 		let behind = compositor.create_surface(&handle, ());
 		Backdrop {
@@ -144,6 +166,8 @@ pub unsafe fn attach(display: *mut c_void, window: *mut c_void) -> Result<(Layer
 		queue,
 		surface,
 		compositor,
+		presentation,
+		followed: 0,
 		shown_size: (0, 0),
 		shown_format: None,
 	};
@@ -222,6 +246,15 @@ impl Screen {
 		}
 	}
 
+	/// Asks when the picture that is about to be shown reaches the screen. Gives its number, which
+	/// `Colors::seen` reaches at that moment, or `None` if the desktop can't tell.
+	pub fn follow_picture(&mut self) -> Option<u64> {
+		let presentation = self.presentation.as_ref()?;
+		self.followed += 1;
+		presentation.feedback(&self.surface, &self.queue.handle(), self.followed);
+		Some(self.followed)
+	}
+
 	/// The video's surface, for OpenGL.
 	pub fn surface_pointer(&self) -> *mut c_void {
 		self.surface.id().as_ptr().cast()
@@ -262,7 +295,7 @@ enum Purpose {
 	Screen,
 }
 
-/// What the desktop says about colors.
+/// What the desktop says about colors, and about the pictures it has shown.
 #[derive(Default)]
 pub struct Colors {
 	manager: Option<WpColorManagerV1>,
@@ -282,6 +315,9 @@ pub struct Colors {
 	pub screen_peak: u32,
 	/// Formats that the desktop has accepted or refused since the last look.
 	pub answers: Vec<(ObjectId, bool)>,
+	/// The number of the latest picture that is on the screen, or was replaced before it got
+	/// there. See `Screen::follow_picture`.
+	pub seen: u64,
 }
 
 /// The brightest light of a screen, from what the desktop says about it. See `screen_peak`.
@@ -435,6 +471,23 @@ impl Dispatch<WpImageDescriptionInfoV1, ObjectId> for Colors {
 	}
 }
 
+/// What became of a picture. It remembers the picture's number.
+impl Dispatch<WpPresentationFeedback, u64> for Colors {
+	fn event(
+		state: &mut Self,
+		_: &WpPresentationFeedback,
+		event: wp_presentation_feedback::Event,
+		picture: &u64,
+		_: &Connection,
+		_: &QueueHandle<Self>,
+	) {
+		use wp_presentation_feedback::Event;
+		if matches!(event, Event::Presented { .. } | Event::Discarded) {
+			state.seen = state.seen.max(*picture);
+		}
+	}
+}
+
 impl Dispatch<WlRegistry, GlobalListContents> for Colors {
 	fn event(
 		_: &mut Self,
@@ -456,6 +509,9 @@ delegate_noop!(Colors: ignore WlBuffer);
 delegate_noop!(Colors: ignore WpViewporter);
 delegate_noop!(Colors: ignore WpViewport);
 delegate_noop!(Colors: ignore WpSinglePixelBufferManagerV1);
+delegate_noop!(Colors: ignore WpContentTypeManagerV1);
+delegate_noop!(Colors: ignore WpContentTypeV1);
+delegate_noop!(Colors: ignore WpPresentation);
 delegate_noop!(Colors: ignore WpColorManagementSurfaceV1);
 delegate_noop!(Colors: ignore WpImageDescriptionCreatorParamsV1);
 

@@ -606,9 +606,10 @@ impl AppState {
 		self.say(format!("Volume {}%", self.volume()), cx);
 	}
 
-	/// Pauses while the window is hidden, if the user wants that, and carries on when it is
-	/// back.
+	/// Stops drawing the video while the window is hidden. Also pauses it, if the user wants that,
+	/// and carries on when the window is back.
 	pub fn set_hidden(&mut self, hidden: bool, cx: &mut Context<Self>) {
+		self.remote.send(Message::Hidden(hidden));
 		if hidden && self.player.playing() && self.settings.pause_when_hidden {
 			self.paused_by_hiding = true;
 			self.player.set_paused(true);
