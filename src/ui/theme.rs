@@ -33,12 +33,12 @@ pub struct Theme {
 	pub muted: Hsla,
 	/// Secondary text: durations, hints, labels.
 	pub muted_foreground: Hsla,
-	/// Accent color: the playing track, the visualizer, links.
+	/// Accent color: the playing file, links.
 	pub primary: Hsla,
 	/// A faint wash of the accent color: the unplayed part of the seek bar, the selected tab.
 	/// Use it for any "soft accent" background so they all match.
 	pub primary_track: Hsla,
-	/// Filled bars and drawings: the seek bar, switches, the visualizers in the theme's colors.
+	/// Filled bars and drawings: the seek bar, switches.
 	pub bar: Hsla,
 	/// Background of secondary controls.
 	pub secondary: Hsla,

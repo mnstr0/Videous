@@ -11,18 +11,14 @@ pub mod assets;
 pub mod button;
 mod dialog;
 mod flex;
-mod focus_line;
 mod icon;
 pub mod keys;
-pub mod marquee;
 pub mod menu;
-pub mod notification;
 pub mod overlay;
 pub mod reveal;
 mod scrollbar;
 pub mod setting;
 pub mod slider;
-mod spotlight;
 mod style;
 mod swatches;
 mod switch;
@@ -46,11 +42,9 @@ pub fn init(cx: &mut gpui::App) {
 
 // Our own widgets.
 pub use flex::{h_flex, v_flex};
-pub use focus_line::focus_line;
 pub use icon::{Icon, IconName};
 pub use overlay::{Overlay, WindowExt, dialog_content_width};
 pub use scrollbar::Scrollbar;
-pub use spotlight::spotlight_anchor;
 pub use style::{Corners, Style};
 pub use swatches::Swatches;
 pub use switch::Switch;

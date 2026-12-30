@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from Audious (crates/audious-gui/src/ui), Copyright (c) 2026 mnstr0, Apache-2.0.
 
-//! The layer above the workspace that shows dialogs and notifications.
+//! The layer above the workspace that shows dialogs.
 //!
 //! The workspace owns one [`Overlay`] and draws it last, so it sits on top of everything.
-//! Code anywhere that has the window can then call `window.open_dialog(...)` or
-//! `window.push_notification(...)` through the [`WindowExt`] trait, which finds the window's
-//! overlay in a small app-wide registry.
+//! Code anywhere that has the window can then call `window.open_dialog(...)` through the
+//! [`WindowExt`] trait, which finds the window's overlay in a small app-wide registry.
 
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{
 	AnchoredPositionMode, Animation, AnimationExt, AnyElement, App, BoxShadow, Context, Entity,
@@ -24,9 +22,7 @@ use gpui::{
 use super::button::Button;
 use super::dialog::{CloseHandler, Dialog};
 use super::keys::bind;
-use super::notification::{Notification, NotificationKind, NotificationQueue};
 use super::rems_from_px;
-use super::spotlight::{SPOTLIGHT_DURATION, SPOTLIGHT_PADDING, spotlight_opacity, target_bounds};
 use super::{ActiveTheme, Corners, IconName, Scrollbar, Theme, h_flex, mix, v_flex};
 
 /// Space between a dialog's edge and its contents, in pixels. The dialog's scrollbar sits in
@@ -70,12 +66,6 @@ actions!(audious_ui, [CloseDialog, FocusNext, FocusPrevious]);
 /// can't clash with another library's "Dialog" bindings.
 const DIALOG_CONTEXT: &str = "AudiousDialog";
 
-/// Space between the notifications and the window's right edge, and between them and the
-/// top bars (see [`Overlay::notification_top`]).
-const NOTIFICATION_MARGIN: f32 = 16.0;
-/// Width of a notification, where the window has room for it.
-const NOTIFICATION_WIDTH: f32 = 340.0;
-
 /// Like [`DIALOG_CONTEXT`], but off while a text box in the dialog has the keyboard, so letter
 /// keys still type there.
 const DIALOG_NOT_TYPING: &str = "AudiousDialog && !AudiousInput";
@@ -100,7 +90,7 @@ pub fn init(cx: &mut App) {
 /// up to date (e.g. the list of music folders after one is added).
 type BuildDialog = Rc<dyn Fn(Dialog, &mut Window, &mut App) -> Dialog>;
 
-/// The dialog (at most one) and notifications shown over the workspace.
+/// The dialog (at most one) shown over the workspace.
 pub struct Overlay {
 	dialog: Option<BuildDialog>,
 	/// The open dialog's close handler, from the last time it was drawn.
@@ -109,21 +99,11 @@ pub struct Overlay {
 	restore_focus: Option<FocusHandle>,
 	/// Keyboard focus for the dialog, so Esc reaches it.
 	focus: FocusHandle,
-	notifications: NotificationQueue,
-	/// The control being pointed out (see [`super::spotlight`]), if any.
-	spotlight: Option<&'static str>,
-	/// Counts spotlights shown. Each one gets a new animation id, so asking again while the
-	/// ring is still showing starts its animation over.
-	spotlights_shown: usize,
 	/// Scroll position of the open dialog's contents, for its scrollbar. Replaced for each new
 	/// dialog, so it opens scrolled to the top.
 	body_scroll: ScrollHandle,
 	/// Whether the dialog's scrollbar thumb is being dragged (see [`Scrollbar::new`]).
 	body_dragging: Rc<Cell<bool>>,
-	/// How far down the window's top bars reach (window buttons, toolbar); notifications
-	/// start below them so they never cover those controls. Measured by whoever draws the
-	/// bars, through the handle from [`Self::notification_top`].
-	notification_top: Rc<Cell<Pixels>>,
 }
 
 impl Overlay {
@@ -134,80 +114,14 @@ impl Overlay {
 			on_close: None,
 			restore_focus: None,
 			focus: cx.focus_handle(),
-			notifications: NotificationQueue::default(),
-			spotlight: None,
-			spotlights_shown: 0,
 			body_scroll: ScrollHandle::new(),
 			body_dragging: Rc::new(Cell::new(false)),
-			notification_top: Rc::new(Cell::new(px(0.))),
 		}
 	}
 
 	/// Whether a dialog is open.
 	pub fn has_dialog(&self) -> bool {
 		self.dialog.is_some()
-	}
-
-	/// A shared handle for telling the overlay how far down the window's top bars reach.
-	/// Setting it moves the notifications below them; leave it at zero to use the very top.
-	pub fn notification_top(&self) -> Rc<Cell<Pixels>> {
-		self.notification_top.clone()
-	}
-
-	/// Point out the control marked `spotlight_anchor(name)` with a glowing ring for a moment.
-	fn spotlight(&mut self, name: &'static str, cx: &mut Context<Self>) {
-		self.spotlight = Some(name);
-		self.spotlights_shown += 1;
-		let shown = self.spotlights_shown;
-		// Clear it once the animation is over, unless a newer spotlight has started since.
-		cx.spawn(async move |this, cx| {
-			cx.background_executor().timer(SPOTLIGHT_DURATION).await;
-			let _ = this.update(cx, |overlay, cx| {
-				if overlay.spotlights_shown == shown {
-					overlay.spotlight = None;
-					cx.notify();
-				}
-			});
-		})
-		.detach();
-		cx.notify();
-	}
-
-	/// The glowing ring around the spotlit control, placed in window coordinates. It has no
-	/// hitbox (no id, nothing listening), so clicks pass straight through it.
-	///
-	/// Returns an `AnyElement` (a boxed element of any kind) rather than `impl IntoElement`, so
-	/// the result doesn't keep `cx` borrowed and `render` can go on using it.
-	fn render_spotlight(&self, name: &str, theme: &Theme, cx: &App) -> Option<AnyElement> {
-		let bounds = target_bounds(name, cx)?;
-		let padding = px(SPOTLIGHT_PADDING);
-		let color = theme.primary;
-		Some(
-			anchored()
-				.position(point(bounds.origin.x - padding, bounds.origin.y - padding))
-				.position_mode(AnchoredPositionMode::Window)
-				.child(
-					div()
-						.w(bounds.size.width + padding * 2.)
-						.h(bounds.size.height + padding * 2.)
-						.border_2()
-						.border_color(color)
-						.corners_md(theme)
-						.shadow(vec![BoxShadow {
-							color: color.opacity(0.6),
-							offset: point(px(0.), px(0.)),
-							blur_radius: px(10.),
-							spread_radius: px(1.),
-							inset: false,
-						}])
-						.with_animation(
-							("spotlight", self.spotlights_shown),
-							Animation::new(SPOTLIGHT_DURATION),
-							|ring, progress| ring.opacity(spotlight_opacity(progress)),
-						),
-				)
-				.into_any_element(),
-		)
 	}
 
 	/// Show a dialog, replacing any that is open.
@@ -248,60 +162,6 @@ impl Overlay {
 			window.focus(&previous, cx);
 		}
 		cx.notify();
-	}
-
-	/// Show a notification and remove it again after its lifetime. Returns its id.
-	fn push_notification(&mut self, note: Notification, cx: &mut Context<Self>) -> u64 {
-		let lifetime = note.lifetime();
-		let id = self.notifications.push(note);
-		self.dismiss_after(id, lifetime, cx);
-		cx.notify();
-		id
-	}
-
-	/// Show `note` in place of the notification `old` (or as a new one if `old` is gone),
-	/// then remove it after its lifetime. Returns its id.
-	fn replace_notification(
-		&mut self,
-		old: u64,
-		note: Notification,
-		cx: &mut Context<Self>,
-	) -> u64 {
-		let lifetime = note.lifetime();
-		let id = self.notifications.replace(old, note);
-		self.dismiss_after(id, lifetime, cx);
-		cx.notify();
-		id
-	}
-
-	/// Remove notification `id` after `lifetime`; with `None` it stays until replaced or closed.
-	fn dismiss_after(&self, id: u64, lifetime: Option<Duration>, cx: &mut Context<Self>) {
-		let Some(lifetime) = lifetime else {
-			return;
-		};
-		// `spawn` runs this in the background without blocking the UI; `this` is a weak handle,
-		// so a closed window doesn't keep the overlay alive just for a timer.
-		cx.spawn(async move |this, cx| {
-			cx.background_executor().timer(lifetime).await;
-			let _ = this.update(cx, |overlay, cx| overlay.dismiss(id, cx));
-		})
-		.detach();
-	}
-
-	/// Change notification `id`'s text in place. Returns false if it is no longer shown.
-	fn update_notification(&mut self, id: u64, note: Notification, cx: &mut Context<Self>) -> bool {
-		let updated = self.notifications.update(id, note);
-		if updated {
-			cx.notify();
-		}
-		updated
-	}
-
-	/// Remove one notification (its timer ran out, or its × was clicked).
-	fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
-		if self.notifications.dismiss(id) {
-			cx.notify();
-		}
 	}
 
 	/// The dimmed backdrop and the dialog box. `window_width` caps the dialog's width, so a
@@ -428,55 +288,6 @@ impl Overlay {
 					),
 			)
 	}
-
-	/// The notification stack in the top-right corner, below the top bars, newest at the bottom.
-	/// It spans the window between its margins, so that in a narrow window the notifications
-	/// shrink to fit instead of running off the left edge.
-	fn render_notifications(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-		v_flex()
-			.absolute()
-			.top(self.notification_top.get())
-			.mt(rems_from_px(NOTIFICATION_MARGIN))
-			.left(rems_from_px(NOTIFICATION_MARGIN))
-			.right(rems_from_px(NOTIFICATION_MARGIN))
-			.items_end()
-			.gap_2()
-			.children(self.notifications.items().iter().map(|(id, note)| {
-				let id = *id;
-				h_flex()
-					.id(("notification", id as usize))
-					.w_full()
-					.max_w(rems_from_px(NOTIFICATION_WIDTH))
-					.occlude()
-					.items_start()
-					.gap_2()
-					.p_3()
-					.bg(theme.popover)
-					.text_color(theme.popover_foreground)
-					.text_sm()
-					.border_1()
-					.border_color(theme.border)
-					.corners_lg(theme)
-					.shadow_lg()
-					// A dot in the kind's color (blue info, green success, ...).
-					.child(
-						div()
-							.mt(rems_from_px(6.))
-							.flex_shrink_0()
-							.size(rems_from_px(8.))
-							.corners_full(theme)
-							.bg(kind_color(note.kind, theme)),
-					)
-					.child(div().flex_1().min_w_0().child(note.message.clone()))
-					.child(
-						Button::new(("dismiss-notification", id as usize))
-							.icon(IconName::Close)
-							.ghost()
-							.xsmall()
-							.on_click(cx.listener(move |this, _, _, cx| this.dismiss(id, cx))),
-					)
-			}))
-	}
 }
 
 /// The slanted lines between a dialog's title and its close button, in styles with hatched titles.
@@ -487,17 +298,6 @@ fn hatching(theme: &Theme) -> impl IntoElement + use<> {
 		.flex_1()
 		.h(rems_from_px(8.))
 		.bg(pattern_slash(line, 1.5, 4.5))
-}
-
-/// The accent color for a kind of notification.
-fn kind_color(kind: NotificationKind, theme: &Theme) -> gpui::Hsla {
-	match kind {
-		NotificationKind::Info => theme.primary,
-		NotificationKind::Success => theme.success,
-		NotificationKind::Warning => theme.warning,
-		NotificationKind::Error => theme.danger,
-		NotificationKind::Busy => theme.muted_foreground,
-	}
 }
 
 impl Render for Overlay {
@@ -522,24 +322,15 @@ impl Render for Overlay {
 				}
 			});
 		}
-		let spotlight = self
-			.spotlight
-			.and_then(|name| self.render_spotlight(name, &theme, cx));
-		let showing =
-			dialog.is_some() || !self.notifications.items().is_empty() || spotlight.is_some();
 		div()
 			// GPUI places absolute children relative to their direct parent, so the overlay must
-			// cover the whole window itself for the backdrop and the notification corner to have
-			// a size. A plain div has no hitbox, so this doesn't block clicks; only the dialog's
-			// backdrop and the notifications do. With nothing to show, it takes no space at all.
-			.when(showing, |d| d.absolute().top_0().left_0().size_full())
+			// cover the whole window itself for the backdrop to have a size.
+			// With nothing to show, it takes no space at all.
+			.when(dialog.is_some(), |d| {
+				d.absolute().top_0().left_0().size_full()
+			})
 			.when_some(dialog, |d, dialog| {
 				d.child(self.render_dialog(dialog, window.viewport_size().width, &theme, cx))
-			})
-			// After the dialog, so the ring shows above its dimmed backdrop.
-			.children(spotlight)
-			.when(!self.notifications.items().is_empty(), |d| {
-				d.child(self.render_notifications(&theme, cx))
 			})
 	}
 }
@@ -551,7 +342,7 @@ struct Overlays(HashMap<WindowId, WeakEntity<Overlay>>);
 
 impl Global for Overlays {}
 
-/// Tell the registry that `overlay` shows the dialogs and notifications for `window`.
+/// Tell the registry that `overlay` shows the dialogs for `window`.
 pub fn register(window: &Window, overlay: &Entity<Overlay>, cx: &mut App) {
 	let id = window.window_handle().window_id();
 	cx.default_global::<Overlays>()
@@ -565,7 +356,7 @@ fn overlay_for(window: &Window, cx: &App) -> Option<Entity<Overlay>> {
 	cx.try_global::<Overlays>()?.0.get(&id)?.upgrade()
 }
 
-/// Lets code with a window open dialogs and show notifications.
+/// Lets code with a window open dialogs.
 pub trait WindowExt {
 	/// Show a dialog built by `build`, replacing any open one. `build` runs every time the
 	/// dialog is drawn.
@@ -577,26 +368,6 @@ pub trait WindowExt {
 
 	/// Close the open dialog, if any, and give the keyboard back.
 	fn close_dialog(&mut self, cx: &mut App);
-
-	/// Show a notification in the top-right corner. Returns its id (for
-	/// [`Self::replace_notification`]), or `None` if the window has no overlay.
-	fn push_notification(&mut self, note: Notification, cx: &mut App) -> Option<u64>;
-
-	/// Show `note` in place of the notification `old` (typically a
-	/// [`Notification::busy`] one), keeping its spot in the stack. If `old` is `None` or no
-	/// longer on screen, `note` is shown as a new notification.
-	fn replace_notification(&mut self, old: Option<u64>, note: Notification, cx: &mut App);
-
-	/// Change the text of notification `id` (typically a [`Notification::busy`] one showing
-	/// progress) without moving it. Returns false if it is no longer on screen.
-	fn update_notification(&mut self, id: u64, note: Notification, cx: &mut App) -> bool;
-
-	/// Remove notification `id` now, e.g. a busy one whose work finished with nothing to report.
-	fn dismiss_notification(&mut self, id: u64, cx: &mut App);
-
-	/// Point out the control marked with `spotlight_anchor(name)` by drawing a glowing ring
-	/// around it for a moment, above any open dialog.
-	fn spotlight(&mut self, name: &'static str, cx: &mut App);
 }
 
 impl WindowExt for Window {
@@ -616,55 +387,6 @@ impl WindowExt for Window {
 	fn close_dialog(&mut self, cx: &mut App) {
 		if let Some(overlay) = overlay_for(self, cx) {
 			overlay.update(cx, |overlay, cx| overlay.close_dialog(self, cx));
-		}
-	}
-
-	fn push_notification(&mut self, note: Notification, cx: &mut App) -> Option<u64> {
-		match overlay_for(self, cx) {
-			Some(overlay) => {
-				Some(overlay.update(cx, |overlay, cx| overlay.push_notification(note, cx)))
-			}
-			None => {
-				log::warn!("no overlay registered for this window: {}", note.message);
-				None
-			}
-		}
-	}
-
-	fn replace_notification(&mut self, old: Option<u64>, note: Notification, cx: &mut App) {
-		let Some(old) = old else {
-			self.push_notification(note, cx);
-			return;
-		};
-		match overlay_for(self, cx) {
-			Some(overlay) => {
-				overlay.update(cx, |overlay, cx| {
-					overlay.replace_notification(old, note, cx)
-				});
-			}
-			None => log::warn!("no overlay registered for this window: {}", note.message),
-		}
-	}
-
-	fn update_notification(&mut self, id: u64, note: Notification, cx: &mut App) -> bool {
-		match overlay_for(self, cx) {
-			Some(overlay) => {
-				overlay.update(cx, |overlay, cx| overlay.update_notification(id, note, cx))
-			}
-			None => false,
-		}
-	}
-
-	fn dismiss_notification(&mut self, id: u64, cx: &mut App) {
-		if let Some(overlay) = overlay_for(self, cx) {
-			overlay.update(cx, |overlay, cx| overlay.dismiss(id, cx));
-		}
-	}
-
-	fn spotlight(&mut self, name: &'static str, cx: &mut App) {
-		match overlay_for(self, cx) {
-			Some(overlay) => overlay.update(cx, |overlay, cx| overlay.spotlight(name, cx)),
-			None => log::warn!("no overlay registered for this window; spotlight not shown"),
 		}
 	}
 }

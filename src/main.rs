@@ -36,7 +36,7 @@ mod sound_card;
 mod state;
 mod store;
 mod theme;
-#[allow(dead_code, unused_imports)] // Audious's widgets. The dialogs and panels will use the rest.
+#[allow(dead_code, unused_imports)] // Audious's widgets, which offer more than Videous uses.
 mod ui;
 mod video;
 mod workspace;

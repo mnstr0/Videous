@@ -52,7 +52,7 @@ them by the `wayland-protocols` library.
 |---|---|
 | `src/theme.rs` | `crates/audious-gui/src/retro.rs`, `crates/audious-gui/src/theme.rs`, `crates/audious-gui/src/ui/theme.rs` |
 | `src/store.rs` | `crates/audious-library/src/paths.rs`, `crates/audious-library/src/settings.rs` |
-| `src/ui/` | `crates/audious-gui/src/ui/` (all widgets) |
+| `src/ui/` | `crates/audious-gui/src/ui/` (the widgets) |
 | `src/menu_bar.rs` | `crates/audious-gui/src/menu_bar.rs` |
 | `src/library_panel.rs` | `crates/audious-gui/src/library_panel.rs` (rows and keys) |
 | `src/pointer.rs` | `crates/audious-gui/src/pointer.rs` |

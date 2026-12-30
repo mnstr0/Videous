@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Adapted from Audious (crates/audious-gui/src/pointer.rs), Copyright (c) 2026 mnstr0, Apache-2.0.
 
-//! Hiding the mouse pointer while it sits still over the visualizer or the miniplayer.
+//! Hiding the mouse pointer while it sits still over the video.
 //!
 //! GPUI can hide the pointer "until the mouse moves", but only does so by itself, when keys are
 //! pressed. Its platform object (the part that talks to the desktop) offers the same thing to
