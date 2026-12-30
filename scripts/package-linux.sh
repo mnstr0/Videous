@@ -9,9 +9,9 @@
 #   cargo build --release --locked
 #   ./scripts/package-linux.sh
 #
-# The release workflow (.github/workflows/release.yml) runs this on Ubuntu. Qt, MpvQt, mpv,
-# FFmpeg and ffprobe go inside, because distributions ship different versions of them. glibc,
-# the graphics drivers, ALSA, PipeWire and Wayland's own library come from the user's system.
+# The release workflow (.github/workflows/release.yml) runs this on Ubuntu. mpv, FFmpeg and
+# ffprobe go inside, because distributions ship different versions of them. glibc, the graphics
+# drivers, ALSA, PipeWire and Wayland's own library come from the user's system.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -40,7 +40,6 @@ fetch() {
 
 mkdir -p "$DIST" "$TOOLS"
 fetch linuxdeploy
-fetch linuxdeploy-plugin-qt
 fetch linuxdeploy-plugin-appimage
 
 STAGE=$(mktemp -d)
@@ -56,11 +55,6 @@ cp LICENSE THIRD_PARTY.md assets/licenses/* "$DOCS/"
 
 # Run the tools without FUSE, which CI machines and containers often lack.
 export APPIMAGE_EXTRACT_AND_RUN=1
-export QMAKE=qmake6
-# Where the Qt plugin looks for the QML modules that the window imports.
-export QML_SOURCES_PATHS=$PWD/src/qml
-export EXTRA_PLATFORM_PLUGINS=libqwayland.so
-export EXTRA_QT_MODULES="svg;waylandcompositor"
 # Distribution builds are already stripped, and the bundled strip is too old for some of them.
 export NO_STRIP=1
 
@@ -74,8 +68,7 @@ LIBJACK=$(ldconfig -p | awk '/libjack\.so\.0/ && !found { print $NF; found = 1 }
 	--executable "$(command -v ffprobe)" \
 	--library "$LIBJACK" \
 	--desktop-file assets/videous.desktop \
-	--icon-file assets/videous.svg \
-	--plugin qt
+	--icon-file assets/videous.svg
 
 tar -C "$STAGE" -czf "$DIST/$NAME.tar.gz" "$NAME"
 echo "Made dist/$NAME.tar.gz"

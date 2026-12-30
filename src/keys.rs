@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Writes pressed keys the way `actions.rs` and the user's `shortcuts.json` do: `Ctrl+Shift+S`,
-//! `Space`, `#`. (This is Qt's notation, which Videous has always used for them.)
+//! `Space`, `#`. (Older versions used Qt, which writes them like this.)
 
 use gpui::Keystroke;
 

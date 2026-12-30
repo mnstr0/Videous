@@ -11,7 +11,7 @@ pub struct Action {
 	/// The text shown in menus and tooltips. `AppState::action_text` replaces `{small}`,
 	/// `{medium}` and `{big}` with the seek steps from the settings.
 	pub text: &'static str,
-	/// The keys that usually run it, in Qt's notation. The first is shown in
+	/// The keys that usually run it, as in `keys.rs`. The first is shown in
 	/// menus. A sign that needs Shift is written as itself: `#`, not `Shift+3`.
 	pub keys: &'static [&'static str],
 }

@@ -23,14 +23,13 @@ env:
   CARGO_INCREMENTAL: 0
   # What Videous is built with. The same list as in release.yml.
   BUILD_PACKAGES: >-
-    g++ pkg-config libasound2-dev libegl-dev libgl-dev libwayland-dev libwayland-bin
-    libmpv-dev libmpvqt-dev qt6-base-dev qt6-base-private-dev
-    qt6-declarative-dev qt6-declarative-private-dev qt6-declarative-dev-tools
+    gcc pkg-config libasound2-dev libegl-dev libwayland-dev libmpv-dev libfontconfig-dev
+    libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev
 
 jobs:
   lint:
     name: Format and lint
-    # The oldest Ubuntu with Qt 6.10, which Qt Bridge needs.
+    # The oldest Ubuntu LTS with mpv 0.38 or newer, which Videous needs.
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
@@ -67,15 +66,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo clippy --all-targets --locked -- -D warnings
 
-      # Only real mistakes: qmllint can't see the types that Rust registers while the
-      # program runs, so it would warn about each use of them.
-      - name: QML syntax
-        if: ${{ !cancelled() }}
-        run: |
-          /usr/lib/qt6/bin/qmllint --import disable --unqualified disable \
-            --unresolved-type disable --missing-type disable --missing-property disable \
-            --incompatible-type disable --required disable src/qml/*.qml
-
       - name: Shell scripts
         if: ${{ !cancelled() }}
         run: shellcheck scripts/*.sh
@@ -106,12 +96,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            $BUILD_PACKAGES ffmpeg qt6-svg-plugins \
-            qml6-module-qtcore qml6-module-qtqml qml6-module-qtqml-models \
-            qml6-module-qtqml-workerscript qml6-module-qtquick \
-            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-            qml6-module-qtquick-templates qml6-module-qtquick-window \
-            xvfb xauth xdotool dbus libgl1-mesa-dri libegl-mesa0
+            $BUILD_PACKAGES ffmpeg fonts-dejavu-core \
+            sway grim wtype dbus mesa-vulkan-drivers libgl1-mesa-dri libegl-mesa0
 
       - name: Install Rust stable
         run: |

@@ -21,13 +21,13 @@ a half-made release or tag behind, delete it first).
 
 ## Where the downloads run
 
-The files are built on Ubuntu 26.04, the oldest Ubuntu with Qt 6.10, which Qt Bridge needs.
+The files are built on Ubuntu 26.04, the oldest Ubuntu LTS with mpv 0.38 or newer.
 
-- The **AppImage** and **tar.gz** bring their own Qt, MpvQt, mpv, FFmpeg and `ffprobe`. They need
+- The **AppImage** and **tar.gz** bring their own mpv, FFmpeg and `ffprobe`. They need
   a distribution at least as new as Ubuntu 26.04 (glibc 2.43), and take the graphics drivers,
   ALSA, PipeWire and Wayland's library from the system.
-- The **.deb** uses the system's Qt and MpvQt. Videous uses Qt's private parts, which change
-  between versions, so the package only fits the Ubuntu release it was built on.
+- The **.deb** uses the system's mpv and FFmpeg, so it needs at least the versions of the Ubuntu
+  release it was built on.
 
 ## Trying the packaging locally
 

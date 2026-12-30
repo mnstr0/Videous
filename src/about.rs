@@ -78,7 +78,7 @@ pub const NOTICES: &[Notice] = &[
 		"Copyright 2023 George Florea Bănuș. The drawing of the video is adapted from it. Under the \
 		 GNU Lesser General Public License, version 3, which adds to the GNU General Public License \
 		 shown above.",
-		include_str!("../assets/licenses/LICENSE-qtbridge"),
+		include_str!("../assets/licenses/LICENSE-mpvqt"),
 	),
 	notice(
 		"Wayland protocols",
@@ -141,7 +141,7 @@ mod tests {
 	#[test]
 	fn every_rust_library_we_chose_has_a_license_text() {
 		let texts = find("Other Rust libraries").map_or("", |notice| notice.license);
-		for name in ["libc", "serde", "serde_json"] {
+		for name in ["gpui", "zbus", "alsa", "libc", "serde_json"] {
 			let start = format!("{name} (");
 			assert!(
 				texts.lines().any(|line| line.starts_with(&start)),

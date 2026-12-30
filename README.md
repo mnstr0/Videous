@@ -1,6 +1,6 @@
 # Videous <small><i>(vih-dee-OHS)</i></small>
 
-A local video player for Linux, written in Rust and QML, and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, color themes, and the `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
+A local video player for Linux, written in Rust and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, color themes, and the `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
 
 <p align="center">
 	<img src="assets/screenshots/videous.png" alt="The Videous window in the One Dark theme: a playlist on the left, a video in the middle, the Now Playing panel with details of the file on the right, and the seek bar and status bar along the bottom" width="100%">
@@ -17,7 +17,7 @@ A local video player for Linux, written in Rust and QML, and modeled on KDE's [H
 
 - Plays what [mpv](https://mpv.io) plays, including MKV, MP4, WebM, AVI, MOV and most music files
 - Hardware decoding on NVIDIA (NVDEC, or VDPAU for older cards), AMD and Intel (VA-API). The status bar shows what is in use
-- **HDR:** on a Wayland screen in HDR mode, HDR10 and HLG videos keep their full brightness and colors. Everywhere else they are converted to normal colors
+- **HDR:** on a screen in HDR mode, HDR10 and HLG videos keep their full brightness and colors. Everywhere else they are converted to normal colors
 - **Exclusive output:** bypasses PipeWire and plays straight to the sound card, so a DAC gets the file's own samples. The status bar shows whether it does, and what changes them if not
 - Continues each file where you stopped
 - Small preview pictures above the seek bar
@@ -51,27 +51,28 @@ A local video player for Linux, written in Rust and QML, and modeled on KDE's [H
 
 Ready-made downloads for Linux (x86_64) are on the [Releases](https://github.com/mnstr0/Videous/releases) page:
 
-- **AppImage**: one file that brings its own Qt and mpv. Make it executable (`chmod +x`), then run it. It needs a distribution at least as new as Ubuntu 26.04.
+- **AppImage**: one file that brings its own mpv. Make it executable (`chmod +x`), then run it. It needs a distribution at least as new as Ubuntu 26.04.
 - **.deb**: for Ubuntu 26.04.
 - **tar.gz**: the contents of the AppImage as a folder. Unpack it and run `AppRun`.
 
-All of them need a graphics driver and a file-dialog portal (see below). To build Videous yourself instead, read on.
+All of them need a Wayland desktop, a graphics driver and a file-dialog portal (see below). To build Videous yourself instead, read on.
 
 ### Prerequisites
 
 On Arch Linux:
 
 ```bash
-sudo pacman -S --needed base-devel rustup pkgconf qt6-base qt6-declarative qt6-svg mpvqt mpv ffmpeg alsa-lib wayland
+sudo pacman -S --needed base-devel rustup pkgconf mpv ffmpeg alsa-lib wayland fontconfig libxkbcommon-x11 vulkan-icd-loader
 rustup default stable
 ```
 
 You also need:
 
-- **A graphics driver with OpenGL**, plus your card's video decoding driver if you want hardware decoding.
+- **A Wayland desktop**, such as KDE Plasma or GNOME. On X11 the window opens, but it can't show video.
+- **A graphics driver with Vulkan and OpenGL**, plus your card's video decoding driver if you want hardware decoding.
 - **A file-dialog portal**: `xdg-desktop-portal-kde` (KDE) or `xdg-desktop-portal-gnome` (GNOME).
 
-Other distributions need the same libraries with their development files, including Qt's private headers. Rust must be 1.88 or newer.
+Other distributions need the same libraries with their development files, and mpv 0.38 or newer. Rust must be 1.88 or newer.
 
 ### Build and run
 
@@ -93,7 +94,7 @@ cargo run --release -- film.mkv ~/Videos # open files and folders
 ### Troubleshooting
 
 - **The picture looks wrong:** set Settings → Playback → Hardware decoding to **Compatible**, or to **Off** to use the processor.
-- **HDR videos aren't shown in HDR:** turn on HDR for the screen in your desktop's settings. It needs Wayland; the status bar shows "→ SDR" while a video is being converted.
+- **HDR videos aren't shown in HDR:** turn on HDR for the screen in your desktop's settings. The status bar shows "→ SDR" while a video is being converted.
 - **Other apps are silent:** with exclusive output, only Videous can use the sound card while a file is open.
 
 ## Keyboard shortcuts
@@ -145,12 +146,12 @@ A damaged settings file is kept as `settings.json.bad`, so it can be recovered.
 
 | Folder | Purpose |
 |---|---|
-| `src/` | Settings, playlists, themes, shortcuts and sound cards, in Rust. `qtbridge` connects them to the window |
-| `src/qml/` | The window, in QML |
-| `cpp/` | What needs C++: the mpv video item (with MpvQt), HDR on Wayland, file dialogs and reserving the sound card |
+| `src/` | The window and its dialogs, the player, settings, playlists and sound cards. `workspace.rs` is the window and `state.rs` everything it shows |
+| `src/ui/` | Buttons, menus and the other widgets, made with [GPUI](https://www.gpui.rs) |
+| `src/video/` | Shows mpv's picture on a Wayland surface below the window, also in HDR |
 | `assets/` | Icons, themes and license texts |
 
-Each action, such as "Mute", has its name and default keys in `src/actions.rs`, and what it does in `src/qml/Actions.qml`. Before sending a change:
+Each action, such as "Mute", has its name and default keys in `src/actions.rs`, and what it does in `src/state.rs` or `src/workspace.rs`. Before sending a change:
 
 ```bash
 cargo fmt
@@ -168,23 +169,23 @@ After changing dependencies, run `scripts/update-crate-licenses.py`. Merging a p
 Videous is built on two projects:
 
 - **[Haruna](https://invent.kde.org/multimedia/haruna)** by George Florea Bănuș, KDE's video player. How Videous works comes from it: named actions, playlist tabs, sorting and grouping, loading a whole folder and the seek bar previews. Several files are adapted from its code.
-- **[Audious](https://github.com/mnstr0/audious)**, the music player. How Videous looks comes from it, along with the keys, icons, theme files, and the code for themes, settings and exclusive output.
+- **[Audious](https://github.com/mnstr0/audious)**, the music player. How Videous looks comes from it, along with the keys, icons and theme files, and the code for the widgets, themes, settings and exclusive output.
 
 It runs on:
 
 - **[mpv](https://mpv.io)**, which plays everything you see and hear, and **[FFmpeg](https://ffmpeg.org)**, which reads the files.
-- **[MpvQt](https://invent.kde.org/libraries/mpvqt)** by KDE, which shows mpv in a Qt window. The drawing of HDR video is adapted from its code.
-- **[Qt](https://www.qt.io)** and Qt Bridge for Rust, by The Qt Company.
+- **[GPUI](https://www.gpui.rs)** by Zed Industries, which draws the window.
 
 It also includes work from:
 
+- **[MpvQt](https://invent.kde.org/libraries/mpvqt)** by KDE: the drawing of the video follows its code.
 - **Color themes**, converted by Audious from their Zed versions: [Catppuccin](https://github.com/catppuccin/zed), [Dracula](https://github.com/dracula/zed), [Nightfox](https://github.com/cange/nightfox.zed), [Tokyo Night](https://github.com/ssaunderss/zed-tokyo-night) and Zed's own [One Dark and One Light](https://github.com/zed-industries/zed/tree/main/assets/themes/one).
 - **[Lucide](https://lucide.dev)**: most of the icons.
-- **[Wayland protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)**: two protocol descriptions, used for HDR.
+- **[Wayland protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols)**: used for HDR and sharp scaling.
 
 And takes inspiration from (only the ideas are borrowed; no code was copied):
 
-- **[VLC](https://code.videolan.org/videolan/vlc)** by VideoLAN: putting HDR video on its own surface below the window.
+- **[VLC](https://code.videolan.org/videolan/vlc)** by VideoLAN: putting video on its own surface below the window.
 - **[Audacious](https://github.com/audacious-media-player/audacious)** and **[Zed](https://github.com/zed-industries/zed)**, through Audious: the menu bar, playlist tabs and side panels.
 
 Thank you to everyone who builds and maintains them, and to the authors of the Rust crates Videous is built from.
@@ -201,8 +202,7 @@ Work from other projects stays under its own license:
 |---|---|---|
 | Code adapted from Haruna | GPL-3.0-or-later | [`THIRD_PARTY.md`](THIRD_PARTY.md), file by file |
 | Code, icons and themes from Audious | Apache-2.0 | [`LICENSE-audious`](assets/licenses/LICENSE-audious), [`NOTICE-audious`](assets/licenses/NOTICE-audious) |
-| Code adapted from MpvQt | LGPL-2.1 or LGPL-3.0 | [`THIRD_PARTY.md`](THIRD_PARTY.md) |
-| Qt Bridge for Rust | LGPL-3.0 | [`LICENSE-qtbridge`](assets/licenses/LICENSE-qtbridge) |
+| Code adapted from MpvQt | LGPL-2.1 or LGPL-3.0 | [`LICENSE-mpvqt`](assets/licenses/LICENSE-mpvqt) |
 | Lucide icons | ISC and MIT | [`LICENSE-LUCIDE`](assets/icons/LICENSE-LUCIDE) |
 | Color themes | MIT | [`assets/themes/`](assets/themes/) |
 | Wayland protocols | MIT | [`LICENSE-wayland-protocols`](assets/licenses/LICENSE-wayland-protocols) |
