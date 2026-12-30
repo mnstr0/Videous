@@ -1,0 +1,149 @@
+# Tests every commit that is pushed to main, and every pull request into main before it is
+# merged. The same checks can be run by hand: see "Development" in README.md.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run of the older one. On main every commit is
+# tested to the end.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # What Videous is built with. The same list as in release.yml.
+  BUILD_PACKAGES: >-
+    g++ pkg-config libasound2-dev libegl-dev libgl-dev libwayland-dev libwayland-bin
+    libmpv-dev libmpvqt-dev qt6-base-dev qt6-base-private-dev
+    qt6-declarative-dev qt6-declarative-private-dev qt6-declarative-dev-tools
+
+jobs:
+  lint:
+    name: Format and lint
+    # The oldest Ubuntu with Qt 6.10, which Qt Bridge needs.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            $BUILD_PACKAGES shellcheck desktop-file-utils
+
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+
+      - name: Cache Cargo downloads and build files
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: lint-${{ runner.os }}-26.04-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lint-${{ runner.os }}-26.04-
+
+      - name: Rust format
+        run: cargo fmt --check
+
+      # Each check runs even if an earlier one failed, so one run shows every problem.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # Only real mistakes: qmllint can't see the types that Rust registers while the
+      # program runs, so it would warn about each use of them.
+      - name: QML syntax
+        if: ${{ !cancelled() }}
+        run: |
+          /usr/lib/qt6/bin/qmllint --import disable --unqualified disable \
+            --unresolved-type disable --missing-type disable --missing-property disable \
+            --incompatible-type disable --required disable src/qml/*.qml
+
+      - name: Shell scripts
+        if: ${{ !cancelled() }}
+        run: shellcheck scripts/*.sh
+
+      - name: Launcher entry
+        if: ${{ !cancelled() }}
+        run: desktop-file-validate assets/videous.desktop
+
+      - name: License texts of the Rust crates
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/update-crate-licenses.py
+          git diff --exit-code --stat -- assets/licenses || {
+            echo "::error::Run scripts/update-crate-licenses.py and commit the result."
+            exit 1
+          }
+
+  test:
+    name: Build and test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # After the build packages: what Videous needs while it runs, then what the window test
+      # uses, with Mesa to draw without a graphics card.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            $BUILD_PACKAGES ffmpeg qt6-svg-plugins \
+            qml6-module-qtcore qml6-module-qtqml qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript qml6-module-qtquick \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window \
+            xvfb xauth xdotool dbus libgl1-mesa-dri libegl-mesa0
+
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cache Cargo downloads and build files
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: test-${{ runner.os }}-26.04-${{ hashFiles('Cargo.lock') }}
+          restore-keys: test-${{ runner.os }}-26.04-
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Unit tests
+        run: cargo test --locked
+
+      - name: Open the window and play a video
+        run: scripts/smoke-test.sh
+
+      - name: Keep the log and a picture of the screen
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-test
+          path: target/smoke-test
+          if-no-files-found: ignore
+          retention-days: 7
