@@ -71,20 +71,6 @@ pub fn path_from_url(url: &str) -> Option<String> {
 	String::from_utf8(bytes).ok()
 }
 
-/// Dropped files arrive as `file://` addresses, others as plain paths.
-pub fn plain_paths(paths: Vec<String>) -> Vec<String> {
-	paths
-		.into_iter()
-		.filter_map(|path| {
-			if path.starts_with('/') {
-				Some(path)
-			} else {
-				path_from_url(&path)
-			}
-		})
-		.collect()
-}
-
 /// The text of a playlist file.
 pub fn write<'a>(entries: impl Iterator<Item = &'a Entry>) -> String {
 	let mut text = "#EXTM3U\n".to_owned();
@@ -148,11 +134,9 @@ mod tests {
 	}
 
 	#[test]
-	fn dropped_files_become_paths() {
-		let dropped = ["file:///a%20b.mkv", "/c.mkv", "https://example.com/d.mkv"];
-		assert_eq!(
-			plain_paths(dropped.map(str::to_owned).into()),
-			["/a b.mkv", "/c.mkv"]
-		);
+	fn addresses_of_files_become_paths() {
+		let path = |url| path_from_url(url);
+		assert_eq!(path("file:///a%20b.mkv").as_deref(), Some("/a b.mkv"));
+		assert_eq!(path("https://example.com/d.mkv"), None);
 	}
 }

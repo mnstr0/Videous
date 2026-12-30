@@ -77,6 +77,7 @@ icons! {
 	Check => "check.svg",
 	ChevronDown => "chevron-down.svg",
 	ChevronRight => "chevron-right.svg",
+	ChevronUp => "chevron-up.svg",
 	Close => "close.svg",
 	/// Three dots: a menu of more options.
 	Ellipsis => "ellipsis.svg",

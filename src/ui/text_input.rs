@@ -190,6 +190,13 @@ impl InputState {
 		cx.notify();
 	}
 
+	/// Select the text up to byte `end`, e.g. a file name without its ending.
+	pub fn select_first(&mut self, end: usize, cx: &mut Context<Self>) {
+		self.edit.move_to(0);
+		self.edit.select_to(end);
+		cx.notify();
+	}
+
 	/// Give the field keyboard focus.
 	pub fn focus(&self, window: &mut Window, cx: &mut App) {
 		window.focus(&self.focus, cx);

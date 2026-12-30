@@ -97,19 +97,6 @@ impl Entry {
 	}
 }
 
-/// Patterns such as `*.mkv` for every kind of file that can be opened.
-pub fn patterns() -> Vec<String> {
-	as_patterns(&[VIDEO, AUDIO, PLAYLIST].concat())
-}
-
-pub fn subtitle_patterns() -> Vec<String> {
-	as_patterns(SUBTITLE)
-}
-
-fn as_patterns(endings: &[&str]) -> Vec<String> {
-	endings.iter().map(|ending| format!("*.{ending}")).collect()
-}
-
 fn ends_with(path: &Path, endings: &[&str]) -> bool {
 	path.extension()
 		.and_then(|ending| ending.to_str())

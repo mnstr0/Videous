@@ -201,6 +201,11 @@ impl Playlist {
 		self.shown().binary_search(&self.index_of(id)?).ok()
 	}
 
+	/// The row that the keyboard is on.
+	pub fn cursor_item(&self) -> Option<&Item> {
+		self.index_of(self.cursor).map(|index| &self.items[index])
+	}
+
 	pub fn playing_row(&self) -> Option<usize> {
 		self.row_of(self.playing)
 	}

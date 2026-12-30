@@ -868,17 +868,13 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 		.group(
 			SettingGroup::new()
 				.title("Panel")
-				.item(
-					choice(
-						ctx,
-						"Side",
-						&[("left", "Left"), ("right", "Right")],
-						|settings| &settings.playlist_side,
-						|settings, value| settings.playlist_side = value,
-					)
-					.description(MISSING)
-					.disabled(true),
-				)
+				.item(choice(
+					ctx,
+					"Side",
+					&[("left", "Left"), ("right", "Right")],
+					|settings| &settings.playlist_side,
+					|settings, value| settings.playlist_side = value,
+				))
 				.item(
 					switch(
 						ctx,
@@ -886,8 +882,7 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 						|settings| settings.playlist_on_hover,
 						|settings, on| settings.playlist_on_hover = on,
 					)
-					.description(MISSING)
-					.disabled(true),
+					.description("It shows when the mouse touches that side."),
 				),
 		)
 }

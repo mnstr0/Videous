@@ -3,28 +3,25 @@
 mod about;
 mod about_dialog;
 mod actions;
-#[allow(dead_code)] // As for the playlist panel below.
+mod ask;
 mod format;
-#[allow(dead_code)] // As above.
 mod history;
 mod keys;
 mod languages;
-#[allow(dead_code)] // The playlist panel still has to be ported from src/qml.
 mod library;
-#[allow(dead_code)] // As above.
 mod m3u;
-#[allow(dead_code)] // As above.
 mod media;
 mod menu_bar;
 mod native;
 mod player;
-#[allow(dead_code)] // As above.
 mod playlist;
+mod playlist_panel;
+mod playlists;
 mod pointer;
 mod settings;
 mod settings_dialog;
 mod shortcuts;
-#[allow(dead_code)] // As for the playlist panel.
+mod sort_dialog;
 mod sorting;
 mod state;
 mod store;

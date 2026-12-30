@@ -11,22 +11,23 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-	AnyElement, App, AppContext, Bounds, Context, CursorStyle, DismissEvent, Entity, ExternalPaths,
-	FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers, MouseButton,
-	MouseDownEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, ParentElement,
-	PathPromptOptions, Pixels, Point, Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement,
-	Styled, Subscription, Task, Window, WindowBounds, anchored, black, canvas, deferred, div,
-	prelude::FluentBuilder, px,
+	AnyElement, App, AppContext, Bounds, Context, CursorStyle, DismissEvent, DispatchPhase, Div,
+	DragMoveEvent, EmptyView, Entity, ExternalPaths, FocusHandle, InteractiveElement, IntoElement,
+	KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+	NavigationDirection, ParentElement, PathPromptOptions, Pixels, Point, Render, ScrollDelta,
+	ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds,
+	anchored, black, canvas, deferred, div, prelude::FluentBuilder, px,
 };
 
 use crate::menu_bar::{MISSING, MenuBar, action_item, fill};
+use crate::playlist_panel::PlaylistPanel;
 use crate::state::AppState;
 use crate::ui::button::Button;
 use crate::ui::menu::{PopupMenu, PopupMenuItem, open_menu};
 use crate::ui::slider::{Slider, SliderEvent, SliderState, wheel_notches};
 use crate::ui::window_frame::SHADOW;
 use crate::ui::{ActiveTheme, Corners, IconName, Overlay, TitleBar, h_flex, overlay, v_flex};
-use crate::{about_dialog, format, keys, pointer, settings_dialog};
+use crate::{about_dialog, format, keys, playlists, pointer, settings_dialog};
 
 /// As in `ui/title_bar.rs`.
 const TITLE_BAR_HEIGHT: f32 = 34.0;
@@ -38,6 +39,11 @@ const REST: Duration = Duration::from_secs(2);
 /// In full screen, the bars appear when the mouse is this close to the edge.
 const TOP_EDGE: f32 = 72.0;
 const BOTTOM_EDGE: f32 = 120.0;
+/// The same for the playlist.
+const SIDE_EDGE: f32 = 10.0;
+const NARROWEST_PLAYLIST: f32 = 180.0;
+/// The largest part of the window that the playlist takes.
+const WIDEST_PLAYLIST: f32 = 0.45;
 
 /// Actions that undo themselves when they run twice.
 const SWITCHES: &[&str] = &[
@@ -57,6 +63,18 @@ const REPEATABLE: &[&str] = &[
 	"subtitleEarlier",
 ];
 
+/// A menu that was opened with the right mouse button.
+struct OpenMenu {
+	popup: Entity<PopupMenu>,
+	position: Point<Pixels>,
+	/// Gets the keyboard back.
+	previous: Option<FocusHandle>,
+	_closing: Subscription,
+}
+
+/// What the mouse holds while it changes the width of the playlist.
+struct PlaylistEdge;
+
 pub struct Workspace {
 	state: Entity<AppState>,
 	focus: FocusHandle,
@@ -65,13 +83,20 @@ pub struct Workspace {
 	/// Where the seek bar is, and where the mouse is along it, from 0 to 1.
 	seek_bounds: Rc<Cell<Bounds<Pixels>>>,
 	seek_hover: Option<f32>,
-	menu: Option<(Entity<PopupMenu>, Point<Pixels>, Subscription)>,
+	menu: Option<OpenMenu>,
 	menu_bar: Entity<MenuBar>,
 	/// Shows the dialogs.
 	overlay: Entity<Overlay>,
 	/// Which bars slide over the full screen video.
 	top_shown: bool,
 	bottom_shown: bool,
+	playlist: Entity<PlaylistPanel>,
+	/// Whether the playlist slides over the full screen video because the mouse is there.
+	playlist_near: bool,
+	/// Whether it was opened there with its key.
+	playlist_pinned: bool,
+	/// Files from another program that are over the window.
+	dragged_files: Option<ExternalPaths>,
 	mouse: Point<Pixels>,
 	rest: Option<Task<()>>,
 	/// The button that went down on the video.
@@ -92,7 +117,9 @@ impl Workspace {
 		let seek = cx.new(|_| SliderState::new().max(1.0).step(0.0));
 		let volume = cx.new(|_| SliderState::new());
 		let this = cx.entity().downgrade();
-		let menu_bar = cx.new(|_| MenuBar::new(state.clone(), this, focus.clone()));
+		let menu_bar = cx.new(|_| MenuBar::new(state.clone(), this.clone(), focus.clone()));
+		let playlist =
+			cx.new(|cx| PlaylistPanel::new(state.clone(), this, focus.clone(), window, cx));
 		let overlay = cx.new(Overlay::new);
 		overlay::register(window, &overlay, cx);
 		let subscriptions = vec![
@@ -132,6 +159,10 @@ impl Workspace {
 			overlay,
 			top_shown: false,
 			bottom_shown: false,
+			playlist,
+			playlist_near: false,
+			playlist_pinned: false,
+			dragged_files: None,
 			mouse: Point::default(),
 			rest: None,
 			pressed: None,
@@ -201,6 +232,14 @@ impl Workspace {
 			"" => {}
 			"openFile" => self.ask_for_files("Open", false, cx, AppState::open),
 			"openFolder" => self.ask_for_files("Open", true, cx, AppState::open),
+			"addFiles" => self.ask_for_files("Add", false, cx, |state, paths, cx| {
+				state.add(paths, usize::MAX, cx);
+			}),
+			"addFolder" => self.ask_for_files("Add", true, cx, |state, paths, cx| {
+				state.add(paths, usize::MAX, cx);
+			}),
+			"savePlaylist" => self.ask_where_to_save(cx),
+			"playlist" => self.toggle_playlist(window, cx),
 			"addSubtitle" => {
 				if self.state.read(cx).player.has_file() {
 					self.ask_for_files("Add", false, cx, |state, paths, _| {
@@ -259,13 +298,125 @@ impl Workspace {
 		.detach();
 	}
 
+	/// Asks where to write a copy of the playlist on screen.
+	fn ask_where_to_save(&mut self, cx: &mut Context<Self>) {
+		let name = format!("{}.m3u8", self.state.read(cx).playlist().name);
+		let home = std::env::home_dir().unwrap_or_else(|| "/".into());
+		let chosen = cx.prompt_for_new_path(&home, Some(&name));
+		let state = self.state.clone();
+		cx.spawn(async move |_, cx| {
+			let result = chosen.await;
+			state.update(cx, |state, cx| match result {
+				Ok(Ok(Some(path))) => state.save_copy(&path, cx),
+				Ok(Err(error)) => {
+					state.say(format!("The file dialog could not open: {error}"), cx);
+				}
+				_ => {}
+			});
+		})
+		.detach();
+	}
+
+	// The playlist
+
+	fn playlist_is_shown(&self, window: &Window, cx: &App) -> bool {
+		if window.is_fullscreen() {
+			self.playlist_pinned || self.playlist_near
+		} else {
+			self.state.read(cx).settings.show_playlist
+		}
+	}
+
+	/// Shows the playlist and gives it the keyboard, or hides it.
+	fn toggle_playlist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let show = !self.playlist_is_shown(window, cx);
+		if window.is_fullscreen() {
+			self.playlist_pinned = show;
+			self.playlist_near = false;
+		} else {
+			self.state.update(cx, |state, cx| {
+				state.change_settings(|settings| settings.show_playlist = show, cx);
+			});
+		}
+		if show {
+			let playlist = self.playlist.clone();
+			playlist.update(cx, |playlist, cx| playlist.focus_list(window, cx));
+		}
+		cx.notify();
+	}
+
+	fn playlist_width(&self, content: Pixels, cx: &App) -> Pixels {
+		let wanted = px(self.state.read(cx).settings.playlist_width as f32);
+		wanted.min(content * WIDEST_PLAYLIST)
+	}
+
+	fn resize_playlist(
+		&mut self,
+		event: &DragMoveEvent<PlaylistEdge>,
+		_: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let (x, area) = (event.event.position.x, event.bounds);
+		self.state.update(cx, |state, cx| {
+			let width = if state.settings.playlist_side == "left" {
+				x - area.left()
+			} else {
+				area.right() - x
+			};
+			let widest = f32::from(area.size.width * WIDEST_PLAYLIST).max(NARROWEST_PLAYLIST);
+			let width = f32::from(width).clamp(NARROWEST_PLAYLIST, widest);
+			state.settings.playlist_width = width.round() as i32;
+			cx.notify();
+		});
+	}
+
+	fn render_playlist(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
+		let theme = cx.theme().clone();
+		let on_left = self.state.read(cx).settings.playlist_side == "left";
+		let edge = div()
+			.id("playlist-edge")
+			.absolute()
+			.top_0()
+			.h_full()
+			.w(px(5.0))
+			.map(|edge| {
+				if on_left {
+					edge.right_0()
+				} else {
+					edge.left_0()
+				}
+			})
+			.cursor(CursorStyle::ResizeLeftRight)
+			.hover(|edge| edge.bg(theme.border))
+			.occlude()
+			// Nothing is shown at the mouse, because the panel itself follows it.
+			.on_drag(PlaylistEdge, |_, _, _, cx| cx.new(|_| EmptyView));
+		div()
+			.relative()
+			.flex_none()
+			.w(width)
+			.h_full()
+			.border_color(theme.border)
+			.map(|panel| {
+				if on_left {
+					panel.border_r_1()
+				} else {
+					panel.border_l_1()
+				}
+			})
+			.child(self.playlist.clone())
+			.child(edge)
+	}
+
 	// Keyboard and mouse
 
 	fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-		// Menus and dialogs have keys of their own.
-		if window
-			.focused(cx)
-			.is_some_and(|focused| focused != self.focus)
+		// Menus and dialogs have keys of their own. The playlist has already used its keys.
+		let in_playlist = self.playlist.read(cx).list_has_focus(window);
+		if !in_playlist
+			&& window
+				.focused(cx)
+				.is_some_and(|focused| focused != self.focus)
 		{
 			return;
 		}
@@ -292,11 +443,13 @@ impl Workspace {
 		let height = f32::from(window.viewport_size().height);
 		let y = f32::from(event.position.y);
 		self.show_bars(y < TOP_EDGE, y > height - BOTTOM_EDGE, cx);
+		self.show_playlist_at_edge(event.position.x, window, cx);
 		self.rest = Some(cx.spawn(async move |this, cx| {
 			cx.background_executor().timer(REST).await;
 			let _ = this.update(cx, |this, cx| {
 				let busy = this.menu.is_some() || this.overlay.read(cx).has_dialog();
-				if !this.top_shown && !this.bottom_shown && !busy {
+				let covered = this.top_shown || this.bottom_shown || this.playlist_near;
+				if !covered && !busy {
 					pointer::hide_until_moved(cx);
 				}
 			});
@@ -311,6 +464,69 @@ impl Workspace {
 		if (self.top_shown, self.bottom_shown) != (top, bottom) {
 			(self.top_shown, self.bottom_shown) = (top, bottom);
 			cx.notify();
+		}
+	}
+
+	/// In full screen, the playlist stays while the mouse is over it.
+	fn show_playlist_at_edge(&mut self, x: Pixels, window: &Window, cx: &mut Context<Self>) {
+		let settings = &self.state.read(cx).settings;
+		let width = window.viewport_size().width;
+		let depth = if settings.playlist_side == "left" {
+			x
+		} else {
+			width - x
+		};
+		let reach = if self.playlist_near {
+			self.playlist_width(width, cx)
+		} else {
+			px(SIDE_EDGE)
+		};
+		let is_busy = self.playlist.read(cx).is_busy(window, cx) || cx.has_active_drag();
+		let near = (settings.playlist_on_hover && depth < reach) || (self.playlist_near && is_busy);
+		if near != self.playlist_near {
+			self.playlist_near = near;
+			cx.notify();
+		}
+	}
+
+	/// Files from another program move over the window.
+	fn files_dragged(
+		&mut self,
+		event: &DragMoveEvent<ExternalPaths>,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		self.dragged_files = Some(event.drag(cx).clone());
+		let place = event.event.position;
+		let shown = self.playlist_is_shown(window, cx);
+		self.playlist.update(cx, |playlist, cx| {
+			let over = shown && playlist.contains(place);
+			playlist.files_dragged(over.then_some(place.y), cx);
+		});
+	}
+
+	/// Files from another program were dropped. GPUI has `on_drop` for this, but version 0.3.0
+	/// ignores a drop if the last thing the user did in this window was to press a key.
+	fn files_dropped(&mut self, place: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+		let Some(paths) = self.dragged_files.take() else {
+			return;
+		};
+		if !cx.has_active_drag() {
+			return;
+		}
+		cx.stop_active_drag(window);
+		cx.stop_propagation();
+		if self.overlay.read(cx).has_dialog() {
+			return;
+		}
+		let paths = texts(paths.paths().to_vec());
+		if self.playlist_is_shown(window, cx) && self.playlist.read(cx).contains(place) {
+			self.playlist.update(cx, |playlist, cx| {
+				playlist.files_dropped(paths, place.y, cx)
+			});
+		} else {
+			self.state
+				.update(cx, |state, cx| state.drop_files(paths, cx));
 		}
 	}
 
@@ -416,20 +632,41 @@ impl Workspace {
 			action("settings"),
 		]);
 
-		let menu = open_menu(false, window, cx, |menu, _, _| fill(menu, groups));
-		let closing = cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
+		self.show_menu(groups, position, window, cx);
+	}
+
+	pub fn has_menu(&self) -> bool {
+		self.menu.is_some()
+	}
+
+	/// Opens a menu at a place in the window.
+	pub fn show_menu(
+		&mut self,
+		groups: Vec<Vec<PopupMenuItem>>,
+		position: Point<Pixels>,
+		window: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let previous = window.focused(cx);
+		let popup = open_menu(false, window, cx, |menu, _, _| fill(menu, groups));
+		let closing = cx.subscribe(&popup, |this, _, _: &DismissEvent, cx| {
 			this.menu = None;
 			cx.notify();
 		});
-		self.menu = Some((menu, position, closing));
+		self.menu = Some(OpenMenu {
+			popup,
+			position,
+			previous,
+			_closing: closing,
+		});
 		cx.notify();
 	}
 
 	fn render_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-		let (menu, position, _) = self.menu.as_ref()?;
+		let menu = self.menu.as_ref()?;
 		let close = cx.listener(|this, _: &MouseDownEvent, window, cx| {
-			this.menu = None;
-			window.focus(&this.focus, cx);
+			let previous = this.menu.take().and_then(|menu| menu.previous);
+			window.focus(previous.as_ref().unwrap_or(&this.focus), cx);
 			cx.stop_propagation();
 			cx.notify();
 		});
@@ -441,9 +678,9 @@ impl Workspace {
 			.on_any_mouse_down(close)
 			.child(deferred(
 				anchored()
-					.position(*position)
+					.position(menu.position)
 					.snap_to_window_with_margin(px(SHADOW + 4.0))
-					.child(menu.clone()),
+					.child(menu.popup.clone()),
 			));
 		Some(sheet.into_any_element())
 	}
@@ -682,6 +919,7 @@ impl Workspace {
 				(format!("{kind} → SDR"), theme.muted_foreground)
 			}
 		});
+		let summary = playlists::summary(state.playlist());
 		let speed =
 			(player.speed != 1.0).then(|| (format!("{:.2}× speed", player.speed), theme.primary));
 
@@ -704,6 +942,8 @@ impl Workspace {
 					.flatten()
 					.map(|(text, color)| div().flex_none().text_color(color).child(text)),
 			)
+			.child(div().flex_1())
+			.child(div().flex_none().child(summary))
 	}
 
 	/// The part of the window that the video shows through.
@@ -769,11 +1009,6 @@ impl Workspace {
 				})
 			})
 			.on_scroll(cx.listener(Self::wheel))
-			.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-				let paths = texts(paths.paths().to_vec());
-				this.state
-					.update(cx, |state, cx| state.drop_files(paths, cx));
-			}))
 			.child(video_hole(self.state.clone()))
 			.children(hint.map(|(text, color)| {
 				v_flex()
@@ -812,6 +1047,23 @@ fn video_hole(state: Entity<AppState>) -> impl IntoElement {
 	)
 	.absolute()
 	.size_full()
+}
+
+/// Hears of every release of the left button, before anything else in the window.
+fn drop_listener(workspace: Entity<Workspace>) -> impl IntoElement {
+	canvas(
+		|_, _, _| {},
+		move |_, (), window, _| {
+			window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+				if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+					workspace.update(cx, |workspace, cx| {
+						workspace.files_dropped(event.position, window, cx);
+					});
+				}
+			});
+		},
+	)
+	.absolute()
 }
 
 /// GPUI reports the wheel as turning sideways while Shift is held. This undoes that.
@@ -867,6 +1119,7 @@ impl Render for Workspace {
 		let fullscreen = window.is_fullscreen();
 		if !fullscreen {
 			(self.top_shown, self.bottom_shown) = (false, false);
+			(self.playlist_near, self.playlist_pinned) = (false, false);
 		}
 		let (top, bottom) = (
 			// F10 also opens the menus in full screen.
@@ -874,9 +1127,13 @@ impl Render for Workspace {
 			!fullscreen || self.bottom_shown,
 		);
 		let show_toolbar = self.state.read(cx).settings.show_toolbar;
+		let show_playlist = self.playlist_is_shown(window, cx);
+		if !show_playlist && self.playlist.read(cx).has_focus(window, cx) {
+			window.focus(&self.focus, cx);
+		}
 		// While nothing shows the time, the window isn't drawn again just because it changes.
 		self.state.update(cx, |state, _| {
-			state.position_visible = bottom || (top && show_toolbar);
+			state.position_visible = bottom || (top && show_toolbar) || show_playlist;
 		});
 
 		let top_bars = top.then(|| {
@@ -905,6 +1162,10 @@ impl Render for Workspace {
 			px(0.0)
 		};
 		let video = self.render_video(covered, cx);
+		let frame = if fullscreen { 0.0 } else { 2.0 * SHADOW };
+		let width = self.playlist_width(window.viewport_size().width - px(frame), cx);
+		let playlist = show_playlist.then(|| self.render_playlist(width, cx));
+		let on_left = self.state.read(cx).settings.playlist_side == "left";
 
 		let content = v_flex()
 			.id("workspace")
@@ -916,17 +1177,52 @@ impl Render for Workspace {
 			.font_family(theme.font_family.clone())
 			.text_size(theme.font_size)
 			.on_key_down(cx.listener(Self::key_down))
-			.on_mouse_move(cx.listener(Self::mouse_moved));
+			.on_mouse_move(cx.listener(Self::mouse_moved))
+			.on_drag_move(cx.listener(Self::resize_playlist))
+			.on_drag_move(cx.listener(Self::files_dragged))
+			.child(drop_listener(cx.entity()));
 		let over = |bars| div().absolute().left_0().w_full().occlude().children(bars);
 		let content = if fullscreen {
+			let toolbar = if show_toolbar { TOOLBAR_HEIGHT } else { 0.0 };
+			let above = if top { TITLE_BAR_HEIGHT + toolbar } else { 0.0 };
+			let below = if bottom {
+				SEEK_BAR_HEIGHT + STATUS_BAR_HEIGHT
+			} else {
+				0.0
+			};
+			let playlist = playlist.map(|panel| {
+				div()
+					.absolute()
+					.top(px(above))
+					.bottom(px(below))
+					.map(|side| {
+						if on_left {
+							side.left_0()
+						} else {
+							side.right_0()
+						}
+					})
+					.occlude()
+					.child(panel)
+			});
 			content
 				.child(video)
+				.children(playlist)
 				.child(over(top_bars).top_0())
 				.child(over(bottom_bars).bottom_0())
 		} else {
 			content
 				.children(top_bars)
-				.child(div().flex_1().min_h_0().child(video))
+				.child(
+					div()
+						.flex()
+						.when(!on_left, Styled::flex_row_reverse)
+						.flex_1()
+						.min_h_0()
+						.w_full()
+						.children(playlist)
+						.child(div().flex_1().min_w_0().h_full().child(video)),
+				)
 				.children(bottom_bars)
 		};
 		// A click that closes a menu should do nothing else, so a sheet catches it.

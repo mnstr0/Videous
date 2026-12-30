@@ -292,7 +292,10 @@ impl MenuBar {
 				]
 			}
 			Kind::View => vec![
-				items(&["playlist", "nowPlaying"]),
+				vec![
+					item("playlist").checked(state.settings.show_playlist),
+					item("nowPlaying"),
+				],
 				items(&["toggleFullscreen", "selectTheme"]),
 			],
 			Kind::About => vec![items(&["about"])],
@@ -400,14 +403,7 @@ impl Render for MenuBar {
 }
 
 /// Actions that still have to be ported from the Qt version.
-pub const MISSING: &[&str] = &[
-	"addFiles",
-	"addFolder",
-	"savePlaylist",
-	"exclusive",
-	"playlist",
-	"nowPlaying",
-];
+pub const MISSING: &[&str] = &["exclusive", "nowPlaying"];
 
 /// A menu entry that runs an action.
 pub fn action_item(

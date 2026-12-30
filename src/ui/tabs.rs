@@ -136,6 +136,7 @@ pub struct TabBar {
 	on_double_click: Option<TabClickHandler>,
 	on_double_click_blank: Option<TabClickHandler>,
 	on_middle_click: Option<TabClickHandler>,
+	on_right_click: Option<TabClickHandler>,
 	on_reorder: Option<TabMoveHandler>,
 	on_hover: Option<TabHoverHandler>,
 	/// A tab to mark as the place something being dragged will land.
@@ -159,6 +160,7 @@ impl TabBar {
 			on_double_click: None,
 			on_double_click_blank: None,
 			on_middle_click: None,
+			on_right_click: None,
 			on_reorder: None,
 			on_hover: None,
 			drop_target: None,
@@ -223,6 +225,16 @@ impl TabBar {
 		handler: impl Fn(&usize, &mut Window, &mut App) + 'static,
 	) -> Self {
 		self.on_middle_click = Some(Rc::new(handler));
+		self
+	}
+
+	/// Run `handler` with a tab's position when it is pressed with the right mouse button, e.g. to
+	/// open a menu at the mouse.
+	pub fn on_right_click(
+		mut self,
+		handler: impl Fn(&usize, &mut Window, &mut App) + 'static,
+	) -> Self {
+		self.on_right_click = Some(Rc::new(handler));
 		self
 	}
 
@@ -615,6 +627,7 @@ impl RenderOnce for TabBar {
 					|| on_double_click.is_some()
 					|| on_double_click_blank.is_some();
 				let on_middle_click = self.on_middle_click.clone();
+				let on_right_click = self.on_right_click.clone();
 				let on_hover = self.on_hover.clone();
 				let is_drop_target = self.drop_target == Some(index) || (self.focused && selected);
 				let press_state = state.clone();
@@ -708,6 +721,11 @@ impl RenderOnce for TabBar {
 					// gets its own listener. It fires on release, like a normal click.
 					.when_some(on_middle_click, |t, handler| {
 						t.on_mouse_up(MouseButton::Middle, move |_, window, cx| {
+							handler(&index, window, cx)
+						})
+					})
+					.when_some(on_right_click, |t, handler| {
+						t.on_mouse_down(MouseButton::Right, move |_, window, cx| {
 							handler(&index, window, cx)
 						})
 					})

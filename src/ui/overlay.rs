@@ -575,6 +575,9 @@ pub trait WindowExt {
 		build: impl Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
 	);
 
+	/// Close the open dialog, if any, and give the keyboard back.
+	fn close_dialog(&mut self, cx: &mut App);
+
 	/// Show a notification in the top-right corner. Returns its id (for
 	/// [`Self::replace_notification`]), or `None` if the window has no overlay.
 	fn push_notification(&mut self, note: Notification, cx: &mut App) -> Option<u64>;
@@ -607,6 +610,12 @@ impl WindowExt for Window {
 				overlay.open_dialog(Rc::new(build), self, cx)
 			}),
 			None => log::warn!("no overlay registered for this window; dialog not shown"),
+		}
+	}
+
+	fn close_dialog(&mut self, cx: &mut App) {
+		if let Some(overlay) = overlay_for(self, cx) {
+			overlay.update(cx, |overlay, cx| overlay.close_dialog(self, cx));
 		}
 	}
 

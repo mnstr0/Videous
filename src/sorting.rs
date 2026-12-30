@@ -12,7 +12,7 @@ use crate::media::{self, Entry, Info, natural_order};
 
 /// One fact, such as the size.
 pub struct Field {
-	/// The name used in `playlists.json` and by QML.
+	/// The name used in `playlists.json`.
 	pub id: &'static str,
 	pub label: &'static str,
 	/// Whether many files share the same value, so that grouping makes sense.

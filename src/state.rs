@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::history::History;
 use crate::library::Library;
 use crate::player::{self, Change, OBSERVED, Player};
+use crate::playlists::Checks;
 use crate::settings::Settings;
 use crate::shortcuts::Shortcuts;
 use crate::video::mpv::{self, Listener};
@@ -47,7 +48,8 @@ pub struct AppState {
 	pub shortcuts: Shortcuts,
 	pub history: History,
 	pub library: Library,
-	library_changed: bool,
+	pub library_changed: bool,
+	pub checks: Checks,
 	pub player: Player,
 	/// Dropped before the video, so mpv is quiet by then.
 	listener: Option<Listener>,
@@ -133,13 +135,14 @@ impl AppState {
 		});
 		Self::follow_reports(incoming, cx);
 		Self::start_clock(cx);
-		Self {
+		let mut state = Self {
 			saved_settings: settings.clone(),
 			settings,
 			shortcuts: Shortcuts::load(),
 			history: History::load(),
 			library: Library::load(),
 			library_changed: false,
+			checks: Checks::default(),
 			player,
 			listener: Some(listener),
 			video: None,
@@ -157,7 +160,9 @@ impl AppState {
 			position_visible: true,
 			seeking: None,
 			paused_by_hiding: false,
-		}
+		};
+		state.start_checks(cx);
+		state
 	}
 
 	/// Shows the video below this window.
@@ -412,8 +417,8 @@ impl AppState {
 	}
 
 	/// Plays the file that is marked as playing.
-	fn play_marked(&mut self, cx: &mut Context<Self>) {
-		self.library_changed = true;
+	pub fn play_marked(&mut self, cx: &mut Context<Self>) {
+		self.playlists_changed(cx);
 		let playing = self.library.active_list().playing_item();
 		if let Some(path) = playing.map(|item| item.entry.path.clone()) {
 			self.play(&path, cx);

@@ -15,6 +15,7 @@ pub fn time(seconds: f64) -> String {
 }
 
 /// `1.4 GB`, where 1 GB is a thousand million bytes.
+#[allow(dead_code)] // The Now Playing panel still has to be ported from src/qml.
 pub fn size(bytes: u64) -> String {
 	let mut size = bytes as f64;
 	let mut unit = "B";
