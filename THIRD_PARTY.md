@@ -54,6 +54,7 @@ was copied.
 | `src/store.rs` | `crates/audious-library/src/paths.rs`, `crates/audious-library/src/settings.rs` |
 | `src/sound_card.rs`, `cpp/cardreservation.cpp` | `crates/audious-core/src/exclusive.rs` |
 | `src/card_volume.rs` | `crates/audious-core/src/hw_volume.rs` |
+| `scripts/install-desktop.sh` | `scripts/install-desktop.sh` |
 | `assets/icons/` | `crates/audious-gui/assets/icons/` (unchanged) |
 | `assets/themes/` | `crates/audious-gui/assets/themes/` (unchanged) |
 | `src/about.rs`, `src/qml/AboutText.qml` | `crates/audious-gui/src/about_dialog.rs` (what the About window shows) |
