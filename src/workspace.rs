@@ -16,9 +16,10 @@ use gpui::{
 	KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
 	NavigationDirection, ParentElement, PathPromptOptions, Pixels, Point, Render, ScrollDelta,
 	ScrollEvent, StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds,
-	anchored, black, canvas, deferred, div, img, prelude::FluentBuilder, px,
+	anchored, black, canvas, deferred, div, img, prelude::FluentBuilder, px, relative,
 };
 
+use crate::library_panel::LibraryPanel;
 use crate::menu_bar::{MenuBar, action_item, fill};
 use crate::now_playing::NowPlaying;
 use crate::playlist_panel::PlaylistPanel;
@@ -57,6 +58,7 @@ const SWITCHES: &[&str] = &[
 	"mute",
 	"shuffle",
 	"subtitleToggle",
+	"library",
 	"playlist",
 	"nowPlaying",
 	"toggleFullscreen",
@@ -80,8 +82,11 @@ struct OpenMenu {
 	_closing: Subscription,
 }
 
-/// What the mouse holds while it changes the width of the playlist.
+/// What the mouse holds while it changes the width of the library and playlist.
 struct PlaylistEdge;
+
+/// What the mouse holds while it moves the line between the library and the playlist.
+struct LibraryEdge;
 
 /// Whether a panel at the side lies over the full screen video, and why.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -128,9 +133,11 @@ pub struct Workspace {
 	/// Which bars slide over the full screen video.
 	top_shown: bool,
 	bottom_shown: bool,
+	library: Entity<LibraryPanel>,
 	playlist: Entity<PlaylistPanel>,
 	now_playing: Entity<NowPlaying>,
 	/// Which panels lie over the full screen video.
+	library_over: OverVideo,
 	playlist_over: OverVideo,
 	now_playing_over: OverVideo,
 	/// Files from another program that are over the window.
@@ -156,6 +163,8 @@ impl Workspace {
 		let volume = cx.new(|_| SliderState::new());
 		let this = cx.entity().downgrade();
 		let menu_bar = cx.new(|_| MenuBar::new(state.clone(), this.clone(), focus.clone()));
+		let library =
+			cx.new(|cx| LibraryPanel::new(state.clone(), this.clone(), focus.clone(), cx));
 		let playlist =
 			cx.new(|cx| PlaylistPanel::new(state.clone(), this, focus.clone(), window, cx));
 		let now_playing = cx.new(|_| NowPlaying::new(state.clone()));
@@ -181,6 +190,12 @@ impl Workspace {
 				});
 			}),
 			cx.observe_window_bounds(window, Self::remember_size),
+			cx.observe_window_activation(window, |this, window, cx| {
+				// The user may have changed files on a network drive, which isn't reported.
+				if window.is_window_active() {
+					this.library.update(cx, |library, cx| library.check(cx));
+				}
+			}),
 			cx.observe_window_visibility(window, |this, visibility, _, cx| {
 				let hidden = !visibility.is_visible();
 				this.state.update(cx, |state, _| state.set_hidden(hidden));
@@ -198,8 +213,10 @@ impl Workspace {
 			overlay,
 			top_shown: false,
 			bottom_shown: false,
+			library,
 			playlist,
 			now_playing,
+			library_over: OverVideo::default(),
 			playlist_over: OverVideo::default(),
 			now_playing_over: OverVideo::default(),
 			dragged_files: None,
@@ -278,7 +295,11 @@ impl Workspace {
 			"addFolder" => self.ask_for_files("Add", true, cx, |state, paths, cx| {
 				state.add(paths, usize::MAX, cx);
 			}),
+			"addLibrary" => self.ask_for_files("Add", true, cx, |state, paths, cx| {
+				state.add_libraries(&paths, cx);
+			}),
 			"savePlaylist" => self.ask_where_to_save(cx),
+			"library" => self.toggle_library(window, cx),
 			"playlist" => self.toggle_playlist(window, cx),
 			"nowPlaying" => self.toggle_now_playing(window, cx),
 			"addSubtitle" => {
@@ -354,6 +375,31 @@ impl Workspace {
 
 	// The panels at the sides
 
+	fn library_is_shown(&self, window: &Window, cx: &App) -> bool {
+		if window.is_fullscreen() {
+			self.library_over.shown()
+		} else {
+			self.state.read(cx).settings.show_library
+		}
+	}
+
+	/// Shows the library and gives it the keyboard, or hides it.
+	fn toggle_library(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+		let show = !self.library_is_shown(window, cx);
+		if window.is_fullscreen() {
+			self.library_over = OverVideo::pin(show);
+		} else {
+			self.state.update(cx, |state, cx| {
+				state.change_settings(|settings| settings.show_library = show, cx);
+			});
+		}
+		if show {
+			let library = self.library.clone();
+			library.update(cx, |library, cx| library.take_focus(window, cx));
+		}
+		cx.notify();
+	}
+
 	fn playlist_is_shown(&self, window: &Window, cx: &App) -> bool {
 		if window.is_fullscreen() {
 			self.playlist_over.shown()
@@ -424,7 +470,28 @@ impl Workspace {
 		});
 	}
 
-	fn render_playlist(&self, width: Pixels, cx: &mut Context<Self>) -> Div {
+	fn resize_library(
+		&mut self,
+		event: &DragMoveEvent<LibraryEdge>,
+		_: &mut Window,
+		cx: &mut Context<Self>,
+	) {
+		let (y, area) = (event.event.position.y, event.bounds);
+		let share = (y - area.top()) / area.size.height.max(px(1.0));
+		self.state.update(cx, |state, cx| {
+			state.settings.library_share = (share * 100.0).round().clamp(10.0, 90.0) as i32;
+			cx.notify();
+		});
+	}
+
+	/// The library, with the playlist below it, or only one of them.
+	fn render_lists(
+		&self,
+		show_library: bool,
+		show_playlist: bool,
+		width: Pixels,
+		cx: &mut Context<Self>,
+	) -> Div {
 		let theme = cx.theme().clone();
 		let on_left = self.state.read(cx).settings.playlist_side == "left";
 		let edge = div()
@@ -445,11 +512,42 @@ impl Workspace {
 			.occlude()
 			// Nothing is shown at the mouse, because the panel itself follows it.
 			.on_drag(PlaylistEdge, |_, _, _, cx| cx.new(|_| EmptyView));
-		div()
+		let library = show_library.then(|| {
+			let part = div().relative().w_full().child(self.library.clone());
+			if !show_playlist {
+				return part.h_full();
+			}
+			let share = self.state.read(cx).settings.library_share as f32 / 100.0;
+			let line = div()
+				.id("library-edge")
+				.absolute()
+				.bottom_0()
+				.left_0()
+				.w_full()
+				.h(px(5.0))
+				.cursor(CursorStyle::ResizeUpDown)
+				.hover(|line| line.bg(theme.border))
+				.occlude()
+				.on_drag(LibraryEdge, |_, _, _, cx| cx.new(|_| EmptyView));
+			part.flex_none()
+				.h(relative(share))
+				.border_b_1()
+				.border_color(theme.border)
+				.child(line)
+		});
+		let playlist = show_playlist.then(|| {
+			div()
+				.w_full()
+				.flex_1()
+				.min_h_0()
+				.child(self.playlist.clone())
+		});
+		v_flex()
 			.relative()
 			.flex_none()
 			.w(width)
 			.h_full()
+			.on_drag_move(cx.listener(Self::resize_library))
 			.border_color(theme.border)
 			.map(|panel| {
 				if on_left {
@@ -458,7 +556,8 @@ impl Workspace {
 					panel.border_l_1()
 				}
 			})
-			.child(self.playlist.clone())
+			.children(library)
+			.children(playlist)
 			.child(edge)
 	}
 
@@ -483,9 +582,11 @@ impl Workspace {
 	// Keyboard and mouse
 
 	fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-		// Menus and dialogs have keys of their own. The playlist has already used its keys.
-		let in_playlist = self.playlist.read(cx).list_has_focus(window);
-		if !in_playlist
+		// Menus and dialogs have keys of their own. The library and the playlist have already used
+		// their keys.
+		let in_panel = self.playlist.read(cx).list_has_focus(window)
+			|| self.library.read(cx).has_focus(window);
+		if !in_panel
 			&& window
 				.focused(cx)
 				.is_some_and(|focused| focused != self.focus)
@@ -522,6 +623,7 @@ impl Workspace {
 				let busy = this.menu.is_some() || this.overlay.read(cx).has_dialog();
 				let covered = this.top_shown
 					|| this.bottom_shown
+					|| this.library_over.near
 					|| this.playlist_over.near
 					|| this.now_playing_over.near;
 				if !covered && !busy {
@@ -546,15 +648,20 @@ impl Workspace {
 	fn show_panels_at_edges(&mut self, x: Pixels, window: &Window, cx: &mut Context<Self>) {
 		let settings = &self.state.read(cx).settings;
 		let on_hover = settings.playlist_on_hover;
+		let with_library = on_hover && settings.show_library;
 		let width = window.viewport_size().width;
 		let (playlist_depth, now_playing_depth) = if settings.playlist_side == "left" {
 			(x, width - x)
 		} else {
 			(width - x, x)
 		};
-		let before = (self.playlist_over, self.now_playing_over);
-		let busy = self.playlist.read(cx).is_busy(window, cx) || cx.has_active_drag();
+		let before = (self.library_over, self.playlist_over, self.now_playing_over);
+		let busy = self.playlist.read(cx).is_busy(window, cx)
+			|| self.library.read(cx).is_busy()
+			|| cx.has_active_drag();
 		let playlist_width = self.playlist_width(width, cx);
+		self.library_over
+			.follow_mouse(playlist_depth, playlist_width, with_library, busy);
 		self.playlist_over
 			.follow_mouse(playlist_depth, playlist_width, on_hover, busy);
 		let busy = self.now_playing.read(cx).is_scrolling();
@@ -564,7 +671,7 @@ impl Workspace {
 			on_hover,
 			busy,
 		);
-		if before != (self.playlist_over, self.now_playing_over) {
+		if before != (self.library_over, self.playlist_over, self.now_playing_over) {
 			cx.notify();
 		}
 	}
@@ -600,7 +707,10 @@ impl Workspace {
 			return;
 		}
 		let paths = texts(paths.paths().to_vec());
-		if self.playlist_is_shown(window, cx) && self.playlist.read(cx).contains(place) {
+		if self.library_is_shown(window, cx) && self.library.read(cx).contains(place) {
+			self.state
+				.update(cx, |state, cx| state.add_libraries(&paths, cx));
+		} else if self.playlist_is_shown(window, cx) && self.playlist.read(cx).contains(place) {
 			self.playlist.update(cx, |playlist, cx| {
 				playlist.files_dropped(paths, place.y, cx)
 			});
@@ -760,7 +870,9 @@ impl Workspace {
 				anchored()
 					.position(menu.position)
 					.snap_to_window_with_margin(px(SHADOW + 4.0))
-					.child(menu.popup.clone()),
+					// A press on the menu must not reach the sheet, which would close the menu before
+					// the click on an entry is complete.
+					.child(div().occlude().child(menu.popup.clone())),
 			));
 		Some(sheet.into_any_element())
 	}
@@ -1042,6 +1154,20 @@ impl Workspace {
 	) -> impl IntoElement + use<> {
 		let left = self.panel_button(true, window, cx);
 		let right = self.panel_button(false, window, cx);
+		let lit = self
+			.library_is_shown(window, cx)
+			.then_some(cx.theme().primary);
+		let library = self
+			.button("library", IconName::Library, cx)
+			.label_color(lit);
+		// Beside the button for the playlist.
+		let (left, right) = if self.state.read(cx).settings.playlist_side == "left" {
+			let left = h_flex().flex_none().child(left).child(library);
+			(left, h_flex().flex_none().child(right))
+		} else {
+			let right = h_flex().flex_none().child(library).child(right);
+			(h_flex().flex_none().child(left), right)
+		};
 		let theme = cx.theme().clone();
 		let state = self.state.read(cx);
 		let player = &state.player;
@@ -1284,6 +1410,7 @@ impl Render for Workspace {
 		let fullscreen = window.is_fullscreen();
 		if !fullscreen {
 			(self.top_shown, self.bottom_shown) = (false, false);
+			self.library_over = OverVideo::default();
 			self.playlist_over = OverVideo::default();
 			self.now_playing_over = OverVideo::default();
 		}
@@ -1293,12 +1420,15 @@ impl Render for Workspace {
 			!fullscreen || self.bottom_shown,
 		);
 		let show_toolbar = self.state.read(cx).settings.show_toolbar;
+		let show_library = self.library_is_shown(window, cx);
 		let show_playlist = self.playlist_is_shown(window, cx);
 		let show_now_playing = self.now_playing_is_shown(window, cx);
 		self.menu_bar.update(cx, |menus, _| {
-			menus.panels_shown = (show_playlist, show_now_playing);
+			menus.panels_shown = (show_library, show_playlist, show_now_playing);
 		});
-		if !show_playlist && self.playlist.read(cx).has_focus(window, cx) {
+		if (!show_playlist && self.playlist.read(cx).has_focus(window, cx))
+			|| (!show_library && self.library.read(cx).has_focus(window))
+		{
 			window.focus(&self.focus, cx);
 		}
 		// While nothing shows the time, the window isn't drawn again just because it changes.
@@ -1335,7 +1465,8 @@ impl Render for Workspace {
 		let frame = if fullscreen { 0.0 } else { 2.0 * SHADOW };
 		let window_width = window.viewport_size().width - px(frame);
 		let width = self.playlist_width(window_width, cx);
-		let playlist = show_playlist.then(|| self.render_playlist(width, cx));
+		let lists = (show_library || show_playlist)
+			.then(|| self.render_lists(show_library, show_playlist, width, cx));
 		let settings = &self.state.read(cx).settings;
 		let on_left = settings.playlist_side == "left";
 		let now_playing =
@@ -1377,7 +1508,7 @@ impl Render for Workspace {
 			};
 			content
 				.child(video)
-				.children(at_side(playlist, on_left))
+				.children(at_side(lists, on_left))
 				.children(at_side(now_playing, !on_left))
 				.child(over(top_bars).top_0())
 				.child(over(bottom_bars).bottom_0())
@@ -1391,7 +1522,7 @@ impl Render for Workspace {
 						.flex_1()
 						.min_h_0()
 						.w_full()
-						.children(playlist)
+						.children(lists)
 						.child(div().flex_1().min_w_0().h_full().child(video))
 						.children(now_playing),
 				)

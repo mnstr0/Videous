@@ -6,6 +6,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
@@ -145,6 +146,65 @@ fn contents(folder: &Path) -> Vec<PathBuf> {
 			Vec::new()
 		}
 	}
+}
+
+/// What is directly inside a folder: the paths of its folders and media files.
+#[derive(Debug, Default, PartialEq)]
+pub struct Folder {
+	pub folders: Vec<String>,
+	pub files: Vec<String>,
+}
+
+/// Changes when something is added to a folder, removed from it or renamed in it, and when
+/// another disk is mounted there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stamp {
+	disk: u64,
+	number: u64,
+	modified: (i64, i64),
+	changed: (i64, i64),
+}
+
+/// `None` means that the folder isn't there.
+pub fn stamp(folder: &str) -> Option<Stamp> {
+	let facts = std::fs::metadata(folder).ok()?;
+	Some(Stamp {
+		disk: facts.dev(),
+		number: facts.ino(),
+		modified: (facts.mtime(), facts.mtime_nsec()),
+		changed: (facts.ctime(), facts.ctime_nsec()),
+	})
+}
+
+/// Looks into a folder, for the library. Both lists are in natural order.
+pub fn list(folder: &str) -> std::io::Result<Folder> {
+	let mut found = Folder::default();
+	for entry in std::fs::read_dir(folder)?.flatten() {
+		if entry.file_name().as_encoded_bytes().starts_with(b".") {
+			continue;
+		}
+		let path = entry.path();
+		let Some(text) = as_entry(&path).map(|entry| entry.path) else {
+			continue;
+		};
+		if path.is_dir() {
+			found.folders.push(text);
+		} else if is_media(&path) && path.is_file() {
+			found.files.push(text);
+		}
+	}
+	found.folders.sort_by(|a, b| natural_order(a, b));
+	found.files.sort_by(|a, b| natural_order(a, b));
+	Ok(found)
+}
+
+/// Whether a file is `place` itself, or somewhere inside it if that is a folder.
+pub fn is_inside(file: &str, place: &str, place_is_file: bool) -> bool {
+	if place_is_file {
+		return file == place;
+	}
+	file.strip_prefix(place.trim_end_matches('/'))
+		.is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The media files of a folder and the folders inside it, in natural order.
@@ -487,6 +547,52 @@ mod tests {
 			names(&collect(&paths)),
 			["1.mp3", "2.mkv", "3.webm", "2.mkv"]
 		);
+	}
+
+	#[test]
+	fn a_folder_lists_what_is_directly_inside() {
+		let files = ["s 10/x.mkv", "s 2/y.mkv", "b.mkv", "a.txt", ".git/z.mkv"];
+		let folder = folder_with("list", &files);
+		let found = list(&text(&folder.0)).expect("the folder is readable");
+		let path = |name: &str| text(&folder.0.join(name));
+		assert_eq!(found.folders, [path("s 2"), path("s 10")]);
+		assert_eq!(found.files, [path("b.mkv")]);
+		assert!(list(&path("missing")).is_err());
+	}
+
+	#[test]
+	fn a_stamp_changes_with_the_folder() {
+		let folder = folder_with("stamp", &["a/x.mkv", "b/x.mkv"]);
+		let path = text(&folder.0.join("a"));
+		let mut seen = vec![stamp(&path)];
+		let mut look = |what: &str| {
+			let now = stamp(&path);
+			assert!(!seen.contains(&now), "{what} was not noticed");
+			assert_eq!(stamp(&path), now, "nothing else happened");
+			seen.push(now);
+			// The clock of a disk moves in steps of a few milliseconds.
+			std::thread::sleep(std::time::Duration::from_millis(20));
+		};
+		std::thread::sleep(std::time::Duration::from_millis(20));
+		std::fs::write(folder.0.join("a/y.mkv"), "").expect("the folder is writable");
+		look("a new file");
+		std::fs::rename(folder.0.join("a/y.mkv"), folder.0.join("a/z.mkv")).expect("it is there");
+		look("a new name");
+		std::fs::remove_file(folder.0.join("a/z.mkv")).expect("it is there");
+		look("a removed file");
+		std::fs::remove_dir_all(folder.0.join("a")).expect("it is there");
+		look("the missing folder");
+		std::fs::rename(folder.0.join("b"), folder.0.join("a")).expect("it is there");
+		look("another folder in its place");
+	}
+
+	#[test]
+	fn knows_which_files_are_inside() {
+		assert!(is_inside("/films/a/x.mkv", "/films", false));
+		assert!(is_inside("/x.mkv", "/", false));
+		assert!(!is_inside("/films 2/x.mkv", "/films", false));
+		assert!(is_inside("/x.mkv", "/x.mkv", true));
+		assert!(!is_inside("/x.mkv/y", "/x.mkv", true));
 	}
 
 	fn read(path: &str, json: &str) -> Entry {

@@ -15,6 +15,7 @@ use crate::awake::Awake;
 use crate::exclusive::Exclusive;
 use crate::history::History;
 use crate::library::Library;
+use crate::media::Entry;
 use crate::player::{self, Change, OBSERVED, Player};
 use crate::playlists::Checks;
 use crate::preview::Previews;
@@ -395,24 +396,63 @@ impl AppState {
 
 	// Playing files
 
+	/// Adds the folders among `paths` to the library.
+	pub fn add_libraries(&mut self, paths: &[String], cx: &mut Context<Self>) {
+		let folders: Vec<_> = paths.iter().filter(|p| Path::new(p).is_dir()).collect();
+		if folders.is_empty() {
+			self.say("Only folders can be added to the library", cx);
+			return;
+		}
+		self.change_settings(
+			|settings| {
+				for folder in folders {
+					settings.add_library(folder);
+				}
+			},
+			cx,
+		);
+	}
+
 	/// Puts files in the default playlist and plays the first. A single one replaces what was
 	/// there, and brings along its folder if the user wants that.
 	pub fn open(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
 		if paths.is_empty() {
 			return;
 		}
+		let siblings = self.settings.load_siblings;
+		let replace = paths.len() == 1;
+		self.play_found(
+			move || match paths.as_slice() {
+				[path] => media::open(path, siblings),
+				_ => (media::collect(&paths), 0),
+			},
+			move |library, entries, row| library.open(entries, row, replace),
+			cx,
+		);
+	}
+
+	/// Makes a playlist of everything in a folder and plays it.
+	pub fn play_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+		let paths = [folder.clone()];
+		self.play_found(
+			move || (media::collect(&paths), 0),
+			move |library, entries, _| library.open_folder(&folder, entries),
+			cx,
+		);
+	}
+
+	/// Looks for files, puts them in a playlist and plays the one that is marked there.
+	fn play_found(
+		&mut self,
+		find: impl FnOnce() -> (Vec<Entry>, usize) + Send + 'static,
+		fill: impl FnOnce(&mut Library, Vec<Entry>, usize) + 'static,
+		cx: &mut Context<Self>,
+	) {
 		self.problem = None;
 		self.opened += 1;
 		let opened = self.opened;
-		let siblings = self.settings.load_siblings;
-		let replace = paths.len() == 1;
 		// Searching folders can take a while, so the window doesn't wait for it.
-		let search = cx.background_spawn(async move {
-			match paths.as_slice() {
-				[path] => media::open(path, siblings),
-				_ => (media::collect(&paths), 0),
-			}
-		});
+		let search = cx.background_spawn(async move { find() });
 		cx.spawn(async move |this, cx| {
 			let (entries, row) = search.await;
 			let _ = this.update(cx, |state, cx| {
@@ -423,7 +463,7 @@ impl AppState {
 					state.say("There is nothing to play in there", cx);
 					return;
 				}
-				state.library.open(entries, row, replace);
+				fill(&mut state.library, entries, row);
 				state.play_marked(cx);
 			});
 		})

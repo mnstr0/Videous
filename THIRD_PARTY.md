@@ -54,6 +54,7 @@ them by the `wayland-protocols` library.
 | `src/store.rs` | `crates/audious-library/src/paths.rs`, `crates/audious-library/src/settings.rs` |
 | `src/ui/` | `crates/audious-gui/src/ui/` (all widgets) |
 | `src/menu_bar.rs` | `crates/audious-gui/src/menu_bar.rs` |
+| `src/library_panel.rs` | `crates/audious-gui/src/library_panel.rs` (rows and keys) |
 | `src/pointer.rs` | `crates/audious-gui/src/pointer.rs` |
 | `src/playlist_panel.rs` | `crates/audious-gui/src/playlist_view.rs` (dragging) |
 | `src/sound_card.rs`, `src/reservation.rs` | `crates/audious-core/src/exclusive.rs` |
@@ -69,7 +70,8 @@ them by the `wayland-protocols` library.
 ## Lucide icons
 
 <https://lucide.dev>, ISC and MIT licenses, in `assets/icons/LICENSE-LUCIDE`. All icons except
-the window buttons come from here. Audious redrew those in `assets/icons/pixel/`.
+the window buttons come from here. Audious redrew those in `assets/icons/pixel/`,
+except `library.svg`, which was redrawn for Videous.
 
 ## Color themes
 

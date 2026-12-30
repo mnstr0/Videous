@@ -204,6 +204,7 @@ fn form(ctx: &Ctx, cx: &App) -> SettingsForm {
 		.page(appearance(ctx, cx))
 		.page(general(ctx, cx))
 		.page(playback(ctx, cx))
+		.page(library(ctx, cx))
 		.page(playlist(ctx))
 		.page(audio(ctx, cx))
 		.page(subtitles(ctx, cx))
@@ -355,22 +356,23 @@ fn careful_button(
 		})
 }
 
-/// Asks for a folder with the desktop's own dialog.
-fn ask_for_folder(ctx: &Ctx, cx: &mut App, set: fn(&mut Settings, String)) {
+/// Asks for a folder with the desktop's own dialog, or for several at once.
+fn ask_for_folder(ctx: &Ctx, cx: &mut App, multiple: bool, set: fn(&mut Settings, String)) {
 	let chosen = cx.prompt_for_paths(PathPromptOptions {
 		files: false,
 		directories: true,
-		multiple: false,
+		multiple,
 		prompt: Some("Choose".into()),
 	});
 	let state = ctx.state.clone();
 	cx.spawn(async move |cx| {
-		if let Ok(Ok(Some(paths))) = chosen.await
-			&& let Some(path) = paths.first().and_then(|path| path.to_str())
-		{
-			let path = path.to_owned();
+		if let Ok(Ok(Some(paths))) = chosen.await {
+			let paths = paths.iter().filter_map(|path| path.to_str());
 			state.update(cx, |state, cx| {
-				state.change_settings(|settings| set(settings, path), cx);
+				state.change_settings(
+					|settings| paths.for_each(|path| set(settings, path.to_owned())),
+					cx,
+				);
 			});
 		}
 	})
@@ -684,7 +686,7 @@ fn general(ctx: &Ctx, cx: &App) -> SettingPage {
 									))
 								})
 								.child(button("folder", "Choose…").on_click(move |_, _, cx| {
-									ask_for_folder(&choose, cx, |settings, path| {
+									ask_for_folder(&choose, cx, false, |settings, path| {
 										settings.screenshot_folder = path;
 									});
 								}))
@@ -833,6 +835,48 @@ fn playback(ctx: &Ctx, cx: &App) -> SettingPage {
 		)
 }
 
+fn library(ctx: &Ctx, cx: &App) -> SettingPage {
+	let add = ctx.clone();
+	let mut folders = SettingGroup::new()
+		.title("Video folders")
+		.description(
+			"The library shows these folders and everything inside them. Your files are not changed.",
+		)
+		.item(SettingItem::new(
+			"Add a library",
+			SettingField::render(move |_, _| {
+				let ctx = add.clone();
+				button("add-library", "Add…").on_click(move |_, _, cx| {
+					ask_for_folder(&ctx, cx, true, |settings, path| settings.add_library(&path));
+				})
+			}),
+		));
+	let libraries = &ctx.state.read(cx).settings.library_folders;
+	for (index, folder) in libraries.iter().enumerate() {
+		let (ctx, path) = (ctx.clone(), folder.clone());
+		folders = folders.item(SettingItem::new(
+			folder.clone(),
+			SettingField::render(move |_, _| {
+				let (ctx, path) = (ctx.clone(), path.clone());
+				button(("remove-library", index), "Remove").on_click(move |_, _, cx| {
+					change(&ctx, cx, |settings| settings.remove_library(&path));
+				})
+			}),
+		));
+	}
+	SettingPage::new("Library").group(folders).group(
+		SettingGroup::new().title("Panel").item(
+			switch(
+				ctx,
+				"Show the library",
+				|settings| settings.show_library,
+				|settings, on| settings.show_library = on,
+			)
+			.description("Above the playlist, or alone while the playlist is hidden."),
+		),
+	)
+}
+
 fn playlist(ctx: &Ctx) -> SettingPage {
 	let (reader, writer) = (ctx.clone(), ctx.clone());
 	SettingPage::new("Playlist")
@@ -880,7 +924,7 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 				.title("Panels")
 				.item(choice(
 					ctx,
-					"Playlist side",
+					"Library and playlist side",
 					&[("left", "Left"), ("right", "Right")],
 					|settings| &settings.playlist_side,
 					|settings, value| settings.playlist_side = value,
@@ -893,7 +937,7 @@ fn playlist(ctx: &Ctx) -> SettingPage {
 						|settings, on| settings.playlist_on_hover = on,
 					)
 					.description(
-						"The playlist and Now Playing show when the mouse touches their side.",
+						"The library, the playlist and Now Playing show when the mouse touches their side.",
 					),
 				),
 		)
@@ -1005,7 +1049,7 @@ fn subtitles(ctx: &Ctx, cx: &App) -> SettingPage {
 				SettingField::render(move |_, _| {
 					let ctx = add.clone();
 					button("add-folder", "Add…").on_click(move |_, _, cx| {
-						ask_for_folder(&ctx, cx, |settings, path| {
+						ask_for_folder(&ctx, cx, true, |settings, path| {
 							if !settings.subtitle_folders.contains(&path) {
 								settings.subtitle_folders.push(path);
 							}

@@ -51,6 +51,12 @@ pub struct Settings {
 	/// Show a small picture of the video above the seek bar.
 	pub show_preview: bool,
 	pub preview_width: i32,
+	// Library
+	pub show_library: bool,
+	/// The folders that the library panel shows.
+	pub library_folders: Vec<String>,
+	/// How much of the height the library gets while the playlist is below it, in percent.
+	pub library_share: i32,
 	// Playlist
 	pub show_playlist: bool,
 	pub show_now_playing: bool,
@@ -125,6 +131,9 @@ impl Settings {
 			pause_when_hidden: false,
 			show_preview: true,
 			preview_width: 240,
+			show_library: true,
+			library_folders: Vec::new(),
+			library_share: 45,
 			show_playlist: true,
 			show_now_playing: false,
 			playlist_side: "left".to_owned(),
@@ -150,6 +159,22 @@ impl Settings {
 		}
 	}
 
+	/// Adds a folder to the library, unless it is there already.
+	pub fn add_library(&mut self, folder: &str) {
+		let folder = match folder.trim_end_matches('/') {
+			"" => "/",
+			trimmed => trimmed,
+		};
+		if self.library_folders.iter().all(|other| other != folder) {
+			self.library_folders.push(folder.to_owned());
+		}
+	}
+
+	/// Takes a folder out of the library. It stays on the disk.
+	pub fn remove_library(&mut self, folder: &str) {
+		self.library_folders.retain(|other| other != folder);
+	}
+
 	/// Brings numbers typed into the file by hand back to sensible ones.
 	fn in_range(mut self) -> Self {
 		self.window_width = self.window_width.clamp(480, 16_000);
@@ -160,6 +185,7 @@ impl Settings {
 		self.medium_step = self.medium_step.clamp(1, 600);
 		self.big_step = self.big_step.clamp(1, 600);
 		self.preview_width = self.preview_width.clamp(100, 600);
+		self.library_share = self.library_share.clamp(10, 90);
 		self.playlist_width = self.playlist_width.clamp(180, 1000);
 		self.volume = self.volume.clamp(0.0, 100.0);
 		self.volume_step = self.volume_step.clamp(1, 25);
@@ -212,6 +238,17 @@ mod tests {
 			..Settings::usual()
 		};
 		assert_eq!(loaded, expected);
+	}
+
+	#[test]
+	fn a_library_is_added_once() {
+		let mut settings = Settings::usual();
+		for folder in ["/films/", "/films", "/"] {
+			settings.add_library(folder);
+		}
+		assert_eq!(settings.library_folders, ["/films", "/"]);
+		settings.remove_library("/films");
+		assert_eq!(settings.library_folders, ["/"]);
 	}
 
 	#[test]

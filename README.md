@@ -30,6 +30,12 @@ A local video player for Linux, written in Rust and modeled on KDE's [Haruna](ht
 - Add a subtitle file from the menu or drop it on the window; more folders can be searched automatically
 - Shift subtitles in time, and choose their font, size, colors and border
 
+**Library**
+
+- Add the folders that your videos are in, and browse each one as a tree in the Library panel. It follows changes on the disk by itself (on network drives within a minute)
+- Play a whole folder: it becomes a playlist of everything inside it, named after the folder
+- Open a single file, or add files and folders to the playlist on screen
+
 **Playlists**
 
 - Playlist tabs, saved as M3U8 and restored between sessions
@@ -43,7 +49,7 @@ A local video player for Linux, written in Rust and modeled on KDE's [Haruna](ht
 - **Color themes:** One Dark by default, with One Light, Catppuccin, Dracula, Nightfox and Tokyo Night built in
 - An optional retro look with square corners, pixel icons and fixed-width text, in one color on black or in a theme's colors. Switch it on in Settings → Appearance
 - A Now Playing panel with the details of the file
-- Full screen shows only the video; the bars, the playlist and Now Playing slide in at the edges
+- Full screen shows only the video; the bars, the library, the playlist and Now Playing slide in at the edges
 - Every shortcut can be changed, and each mouse button and scroll direction can run any action
 
 ## Getting started
@@ -121,12 +127,14 @@ The keys follow Audious, with the left hand resting on `W A S D`. Every arrow ke
 | `Z` / `Shift + Z` | Subtitles 0.1 s earlier / later |
 | `R` / `Shift + R` | Change repeat / shuffle |
 | `Shift + P` | Take a screenshot |
-| `Ctrl + P` / `Ctrl + Shift + B` | Playlist / Now Playing panel |
+| `Ctrl + B` / `Ctrl + P` / `Ctrl + Shift + B` | Library / playlist / Now Playing panel |
 | `Ctrl + Shift + X` | Exclusive output |
 | `Ctrl + O` / `Ctrl + Shift + O` | Open a file / add a subtitle file |
 | `Ctrl + Shift + S` | Settings |
 
 While the playlist has the keyboard, `W` / `S` move through it, `F` or `Enter` plays, `X` or `Delete` removes, `Q` / `E` change tabs, `Ctrl + F` searches and `Alt + Shift + W` / `S` move the selected files.
+
+While the library has the keyboard, `W` / `S` move through it, `D` / `A` open and close folders, `F` or `Enter` plays a folder as a playlist or opens a file, `Alt + E` adds it to the playlist on screen and `F5` reads the folders again.
 
 Over the video, a click plays or pauses, a double-click switches full screen, a right click opens a menu and scrolling changes the volume. The settings list every shortcut and mouse action, and let you change them and the length of each jump.
 
@@ -136,7 +144,7 @@ Everything is kept in `~/.config/videous/`:
 
 | File | Contents |
 |---|---|
-| `settings.json` | Settings, window size, volume |
+| `settings.json` | Settings, library folders, window size, volume |
 | `shortcuts.json` | The keys and mouse actions you changed |
 | `history.json` | Recent files and where you stopped (clear it in Settings → General) |
 | `playlists/`, `playlists.json` | Your playlists as M3U8 files, and the order and sorting of the tabs |

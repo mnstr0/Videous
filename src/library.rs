@@ -3,16 +3,19 @@
 // Adapted from Haruna (src/Playlist/playlistsmanager.cpp).
 
 //! All playlists, and how they are kept in `~/.config/videous`: each one as
-//! `playlists/<name>.m3u8`, and the order of the tabs in `playlists.json`.
+//! `playlists/<name>.m3u8`, and the order of the tabs in `playlists.json`. (The video folders
+//! of the library panel are in `library_tree.rs`.)
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::media::Entry;
 use crate::playlist::Playlist;
+use crate::playlists::file_name;
 use crate::sorting::Rule;
-use crate::{m3u, store};
+use crate::{m3u, media, store};
 
 const INDEX: &str = "playlists.json";
 const FOLDER: &str = "playlists";
@@ -21,6 +24,8 @@ const ENDING: &str = ".m3u8";
 const DEFAULT: &str = "Default";
 /// File names can't be much longer than this.
 const LONGEST_NAME: usize = 200;
+/// The same for a name taken from a folder. Two of them and a number fit into one name.
+const LONGEST_FOLDER: usize = 90;
 
 pub struct Library {
 	/// Never empty, because the default playlist can't be removed.
@@ -175,6 +180,65 @@ impl Library {
 		self.active = 0;
 	}
 
+	/// Makes a playlist of a folder's files, named after it, and marks the first file as playing.
+	/// A playlist that was made from this folder before is used again, with its sorting, and
+	/// brought up to date.
+	pub fn open_folder(&mut self, folder: &str, entries: Vec<Entry>) {
+		let index = self.list_for(folder);
+		let list = &mut self.lists[index];
+		list.set_search(String::new());
+		let old: HashSet<&str> = list.items.iter().map(|i| i.entry.path.as_str()).collect();
+		let new: HashSet<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+		// With the same files it stays as it is, because the user may have moved them.
+		if old != new {
+			let mut known: HashMap<String, Entry> = list
+				.items
+				.iter()
+				.map(|item| (item.entry.path.clone(), item.entry.clone()))
+				.collect();
+			let entries = entries
+				.into_iter()
+				.map(|entry| known.remove(&entry.path).unwrap_or(entry))
+				.collect();
+			list.clear();
+			list.insert(0, entries);
+		}
+		list.set_playing(Some(0));
+		self.visible = index;
+		self.active = index;
+	}
+
+	/// The playlist for a folder: an earlier one, or a new one. Many folders are called
+	/// `Season 1`, so if that name is taken, the folder around it is named too.
+	fn list_for(&mut self, folder: &str) -> usize {
+		let name = match name_for(folder) {
+			own if own.is_empty() => "Library".to_owned(),
+			own => own,
+		};
+		let around = folder.strip_suffix(file_name(folder)).unwrap_or_default();
+		let long = match name_for(around.trim_end_matches('/')) {
+			outer if outer.is_empty() => name.clone(),
+			outer => format!("{outer} - {name}"),
+		};
+		let numbered = (2..).map(|number| format!("{long} {number}"));
+		for name in [name, long.clone()].into_iter().chain(numbered) {
+			if self.is_free(&name) {
+				self.lists.push(Playlist::new(name, Vec::new()));
+				return self.lists.len() - 1;
+			}
+			// One that has files from elsewhere is the user's own, and stays untouched. So does the
+			// default playlist.
+			let found = self.lists.iter().skip(1).position(|list| {
+				let is_inside = |path: &str| media::is_inside(path, folder, false);
+				list.name == name && list.items.iter().all(|item| is_inside(&item.entry.path))
+			});
+			if let Some(index) = found {
+				return index + 1;
+			}
+		}
+		unreachable!("there is always another number")
+	}
+
 	// Tabs
 
 	/// Whether a playlist can get this name. It becomes a file name.
@@ -208,12 +272,9 @@ impl Library {
 
 	pub fn copy(&mut self, index: usize) {
 		if let Some(list) = self.lists.get(index) {
-			// Leave room for the added words, without cutting a letter in half.
-			let mut end = list.name.len().min(LONGEST_NAME - 20);
-			while !list.name.is_char_boundary(end) {
-				end -= 1;
-			}
-			let name = self.free_name(&format!("{} copy", &list.name[..end]));
+			// Leave room for the added words.
+			let start = shortened(&list.name, LONGEST_NAME - 20);
+			let name = self.free_name(&format!("{start} copy"));
 			let copy = list.copy(name);
 			self.lists.push(copy);
 			self.visible = self.lists.len() - 1;
@@ -314,6 +375,22 @@ pub fn write_rules(rules: &[Rule]) -> Vec<String> {
 	rules.iter().map(Rule::write).collect()
 }
 
+/// The start of a text, without cutting a letter in half.
+fn shortened(text: &str, longest: usize) -> &str {
+	let mut end = text.len().min(longest);
+	while !text.is_char_boundary(end) {
+		end -= 1;
+	}
+	&text[..end]
+}
+
+/// A folder's own name, made fit for a playlist. Empty for `/`.
+fn name_for(folder: &str) -> String {
+	let name = file_name(folder).replace(char::is_control, " ");
+	let name = name.trim_start_matches(|c: char| c == '.' || c.is_whitespace());
+	shortened(name, LONGEST_FOLDER).trim_end().to_owned()
+}
+
 fn file_of(name: &str) -> String {
 	format!("{FOLDER}/{name}{ENDING}")
 }
@@ -402,6 +479,58 @@ mod tests {
 		library.open(entries(&["c", "d"]), 0, false);
 		assert_eq!(library.active_list().items.len(), 4);
 		assert_eq!(library.active_list().playing_row(), Some(2));
+	}
+
+	#[test]
+	fn folders_become_playlists() {
+		let mut library = Library::default();
+		let show_a = ["/A/Season 1/1.mkv", "/A/Season 1/2.mkv"];
+		let show_b = ["/B/Season 1/1.mkv"];
+		library.open_folder("/A/Season 1", entries(&show_a));
+		library.open_folder("/B/Season 1", entries(&show_b));
+		assert_eq!(names(&library), ["Default", "Season 1", "B - Season 1"]);
+		assert_eq!((library.visible, library.active), (2, 2));
+		assert_eq!(library.active_list().playing_row(), Some(0));
+
+		// Playing one again uses its playlist, now with a new episode.
+		let more = [show_a.as_slice(), &["/A/Season 1/3.mkv"]].concat();
+		library.lists[1].items[0].entry.duration = 5.0;
+		library.open_folder("/A/Season 1", entries(&more));
+		assert_eq!((library.lists.len(), library.active), (3, 1));
+		assert_eq!(library.lists[1].items.len(), 3);
+		assert_eq!(library.lists[1].items[0].entry.duration, 5.0);
+
+		// With a file from elsewhere, it is the user's own.
+		library.lists[1].insert(0, entries(&["/x.mkv"]));
+		library.open_folder("/A/Season 1", entries(&show_a));
+		assert_eq!(library.lists[1].items.len(), 4);
+		assert_eq!(library.active_list().name, "A - Season 1");
+	}
+
+	#[test]
+	fn a_folder_with_the_same_files_keeps_its_order() {
+		let mut library = Library::default();
+		let files = ["/A/1.mkv", "/A/2.mkv"];
+		library.open_folder("/A", entries(&files));
+		library.lists[1].select(1, crate::playlist::Select::Only);
+		library.lists[1].move_selected(false);
+		library.open_folder("/A", entries(&files));
+		let first = library.active_list().playing_item();
+		assert_eq!(first.map(|item| item.entry.path.as_str()), Some("/A/2.mkv"));
+	}
+
+	#[test]
+	fn every_folder_gets_a_valid_name() {
+		let mut library = Library::default();
+		let long = format!("/{0}/{0}", "é".repeat(120));
+		for folder in ["/", "/Default", "/. a\nb ", "/...", &long, &long] {
+			let before = library.lists.len();
+			library.open_folder(folder, entries(&["/elsewhere/x.mkv"]));
+			assert_eq!(library.lists.len(), before + 1, "{folder}");
+		}
+		assert_eq!(library.lists[1].name, "Library");
+		assert_eq!(library.lists[2].name, "Default 2");
+		assert_eq!(library.lists[3].name, "a b");
 	}
 
 	#[test]

@@ -83,6 +83,8 @@ icons! {
 	Ellipsis => "ellipsis.svg",
 	/// A clock with a counter-clockwise arrow, like a browser's history button.
 	History => "history.svg",
+	/// Books on a shelf.
+	Library => "library.svg",
 	/// Arrows pointing outwards: enter full screen.
 	Maximize2 => "maximize-2.svg",
 	/// Arrows pointing inwards: leave full screen.
