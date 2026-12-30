@@ -1,0 +1,159 @@
+# Publishes a GitHub Release whenever a pull request is merged into main, if the version in
+# Cargo.toml hasn't been released yet. To make a release, raise that version in the pull
+# request; merging one without a new version does nothing (the run ends with a notice).
+# See docs/RELEASING.md.
+#
+# Downloads, all for Linux x86_64: AppImage, .deb and tar.gz.
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  # Lets a release be started by hand from the Actions tab (e.g. after a failed run).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never build two releases at once.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Smaller, slightly faster program that takes longer to compile. Set here rather than in
+  # Cargo.toml so everyday `cargo build --release` stays quick.
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+
+jobs:
+  version:
+    name: Check version
+    # By hand, only from main: other branches hold unreviewed work.
+    if: >-
+      github.event.pull_request.merged == true ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+
+      - name: Read version and look for an existing tag
+        id: check
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # An empty answer means "no such tag"; a failed command stops the run.
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [ -n "$tag" ]; then
+            echo "::notice::v$version is already released. Raise version in Cargo.toml to make a new release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Will release v$version"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    name: Linux release
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    # The oldest Ubuntu with Qt 6.10, which Qt Bridge needs.
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+
+      # What Videous is built with, then the QML modules and ffprobe that go into the AppImage,
+      # then what the packaging tools use.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ pkg-config libasound2-dev libegl-dev libgl-dev libwayland-dev libwayland-bin \
+            libmpv-dev libmpvqt-dev qt6-base-dev qt6-base-private-dev \
+            qt6-declarative-dev qt6-declarative-private-dev \
+            qt6-declarative-dev-tools qt6-svg-plugins qt6-wayland ffmpeg \
+            qml6-module-qtcore qml6-module-qtqml qml6-module-qtqml-models \
+            qml6-module-qtqml-workerscript qml6-module-qtquick \
+            qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window \
+            file dpkg-dev
+
+      - name: Install Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cache Cargo downloads and build files
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: release-${{ runner.os }}-26.04-${{ hashFiles('Cargo.lock') }}
+          restore-keys: release-${{ runner.os }}-26.04-
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Make AppImage and tar.gz
+        run: scripts/package-linux.sh
+
+      - name: Make .deb
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --no-build --output dist/
+
+      # Handed to the publish job, the only one that may write to the repository.
+      - name: Keep the files for publishing
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [version, linux]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      SHA: ${{ needs.version.outputs.sha }}
+    steps:
+      - name: Collect the files
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --title "Videous $VERSION" \
+            --generate-notes

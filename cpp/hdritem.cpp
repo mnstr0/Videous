@@ -178,7 +178,7 @@ private:
             m_mpv,
             [](void *self) {
                 if (HdrItem *item = static_cast<HdrRenderer *>(self)->m_item) {
-                    QMetaObject::invokeMethod(item, &HdrItem::requestUpdateFromRenderer, Qt::QueuedConnection);
+                    QMetaObject::invokeMethod(item, &HdrItem::update, Qt::QueuedConnection);
                 }
             },
             this);

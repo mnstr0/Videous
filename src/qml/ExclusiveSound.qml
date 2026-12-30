@@ -13,7 +13,9 @@ import videous.native
 Item {
     id: root
 
-    required property MpvVideo video
+    // The MpvVideo this belongs to. Not named as its type, because the two files
+    // would then need each other, which Qt 6.10 refuses to load.
+    required property Item video
 
     // mpv's "current-ao": "alsa", "pipewire", "null", or empty for none.
     property string output: ""

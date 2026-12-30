@@ -7,6 +7,28 @@ description = "A local video player for Linux, modeled on KDE's Haruna"
 license = "GPL-3.0-or-later"
 publish = false
 
+# The Debian and Ubuntu package, made by `cargo deb` (see docs/RELEASING.md).
+[package.metadata.deb]
+maintainer = "mnstr0 <168396329+mnstr0@users.noreply.github.com>"
+copyright = "Videous contributors"
+extended-description = "A local video player with hardware decoding, HDR on Wayland, bit-perfect sound, playlist tabs and color themes."
+section = "video"
+# "$auto" stands for the libraries the program links against. The rest is only looked up while
+# it runs: ffprobe, the icon and Wayland plugins, and the QML modules that src/qml imports.
+depends = """$auto, ffmpeg, qt6-svg-plugins, qt6-wayland, \
+	qml6-module-qtcore, qml6-module-qtqml, qml6-module-qtqml-models, \
+	qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-controls, \
+	qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window"""
+recommends = "xdg-desktop-portal"
+assets = [
+	["target/release/videous", "usr/bin/", "755"],
+	["assets/videous.desktop", "usr/share/applications/", "644"],
+	["assets/videous.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+	["LICENSE", "usr/share/doc/videous/", "644"],
+	["THIRD_PARTY.md", "usr/share/doc/videous/", "644"],
+	["assets/licenses/*", "usr/share/doc/videous/", "644"],
+]
+
 [dependencies]
 # Connects Rust code to the QML user interface.
 qtbridge = "0.4"

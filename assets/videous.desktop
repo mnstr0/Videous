@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Videous
+GenericName=Video Player
+Comment=Local video player with HDR and bit-perfect sound
+Exec=videous %F
+Icon=videous
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/avi;video/quicktime;video/x-ms-wmv;video/x-flv;video/mp2t;video/mpeg;video/ogg;video/x-ogm+ogg;video/3gpp;video/vnd.avi;video/x-ms-asf;video/vnd.rn-realvideo;audio/mpeg;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/mp4;audio/aac;audio/x-wav;audio/x-ms-wma;audio/x-matroska;audio/x-ape;audio/x-wavpack;audio/x-aiff;audio/ac3;audio/vnd.dts;audio/x-mpegurl;inode/directory;
+Keywords=video;movie;film;player;mpv;hdr;
+StartupWMClass=videous

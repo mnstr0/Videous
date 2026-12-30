@@ -47,11 +47,19 @@ A local video player for Linux, written in Rust and QML, and modeled on KDE's [H
 
 ## Getting started
 
-There are no ready-made downloads yet, so build Videous from source.
+### Download
+
+Ready-made downloads for Linux (x86_64) are on the [Releases](https://github.com/mnstr0/videous/releases) page:
+
+- **AppImage**: one file that brings its own Qt and mpv. Make it executable (`chmod +x`), then run it. It needs a distribution at least as new as Ubuntu 26.04.
+- **.deb**: for Ubuntu 26.04.
+- **tar.gz**: the contents of the AppImage as a folder. Unpack it and run `AppRun`.
+
+All of them need a graphics driver and a file-dialog portal (see below). To build Videous yourself instead, read on.
 
 ### Prerequisites
 
-Videous has only been built on Arch Linux so far:
+On Arch Linux:
 
 ```bash
 sudo pacman -S --needed base-devel rustup pkgconf qt6-base qt6-declarative qt6-svg mpvqt mpv ffmpeg alsa-lib wayland
@@ -143,7 +151,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-After changing dependencies, run `scripts/update-crate-licenses.py`.
+After changing dependencies, run `scripts/update-crate-licenses.py`. Merging a pull request that raises the version makes a release; see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Acknowledgements
 
