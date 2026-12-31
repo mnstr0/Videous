@@ -1,0 +1,107 @@
+{
+	"source": "https://github.com/ssaunderss/zed-tokyo-night",
+	"licence": "MIT, Copyright (c) 2024 Austin Saunders",
+	"converted_from": "a Zed theme, by scripts/convert-zed-theme.py",
+	"themes": [
+		{
+			"name": "Tokyo Night",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#a9b1d6",
+				"muted_foreground": "#787c99",
+				"primary": "#7dcfff",
+				"window_background": "#1a1b26",
+				"background": "#1a1b26",
+				"sidebar": "#16161e",
+				"muted": "#1a1b26",
+				"border": "#101014",
+				"list_hover": "#565f89",
+				"list_active": "#565f89",
+				"tab_bar": "#16161e",
+				"title_bar": "#16161e",
+				"status_bar": "#16161e",
+				"popover": "#14141b",
+				"drop_target": "#1e202e",
+				"success": "#9ece6a",
+				"warning": "#e0af68",
+				"danger": "#f7768e"
+			}
+		},
+		{
+			"name": "Tokyo Night Light",
+			"appearance": "light",
+			"blur": false,
+			"colors": {
+				"foreground": "#343b58",
+				"muted_foreground": "#4c505e",
+				"primary": "#0f4b6e",
+				"window_background": "#d5d6db",
+				"background": "#d5d6db",
+				"sidebar": "#cbccd1",
+				"muted": "#d5d6db",
+				"border": "#c1c2c7",
+				"list_hover": "#9699a3",
+				"list_active": "#9699a3",
+				"tab_bar": "#cbccd1",
+				"title_bar": "#cbccd1",
+				"status_bar": "#cbccd1",
+				"popover": "#d5d6db",
+				"drop_target": "#c1c2c7",
+				"success": "#485e30",
+				"warning": "#8f5e15",
+				"danger": "#8c4351"
+			}
+		},
+		{
+			"name": "Tokyo Night Storm",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#a9b1d6",
+				"muted_foreground": "#7982a9",
+				"primary": "#7dcfff",
+				"window_background": "#24283b",
+				"background": "#24283b",
+				"sidebar": "#1f2335",
+				"muted": "#24283b",
+				"border": "#1b1e2e",
+				"list_hover": "#565f89",
+				"list_active": "#565f89",
+				"tab_bar": "#1f2335",
+				"title_bar": "#1f2335",
+				"status_bar": "#1f2335",
+				"popover": "#1b1e2e",
+				"drop_target": "#1e202e",
+				"success": "#9ece6a",
+				"warning": "#e0af68",
+				"danger": "#f7768e"
+			}
+		},
+		{
+			"name": "Tokyo Night Moon",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#828bb8",
+				"muted_foreground": "#7982a9",
+				"primary": "#86e1fc",
+				"window_background": "#222436",
+				"background": "#222436",
+				"sidebar": "#1e2030",
+				"muted": "#222436",
+				"border": "#1b1e2e",
+				"list_hover": "#636da6",
+				"list_active": "#636da6",
+				"tab_bar": "#1e2030",
+				"title_bar": "#1e2030",
+				"status_bar": "#1e2030",
+				"popover": "#1b1e2e",
+				"drop_target": "#1e202e",
+				"success": "#c3e88d",
+				"warning": "#ffc777",
+				"danger": "#ff757f"
+			}
+		}
+	]
+}

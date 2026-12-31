@@ -1,0 +1,82 @@
+{
+	"source": "https://github.com/dracula/zed",
+	"licence": "MIT, Copyright (c) 2023 Dracula Theme",
+	"converted_from": "a Zed theme, by scripts/convert-zed-theme.py",
+	"themes": [
+		{
+			"name": "Dracula",
+			"appearance": "dark",
+			"blur": true,
+			"colors": {
+				"foreground": "#f8f8f2ff",
+				"muted_foreground": "#a186c7ff",
+				"primary": "#C9A8F9FF",
+				"window_background": "#b597e033",
+				"background": "#282a36ff",
+				"sidebar": "#16121bff",
+				"muted": "#1c1d26ff",
+				"border": "#3c324bcc",
+				"list_hover": "#C9A8F935",
+				"list_active": "#C9A8F925",
+				"tab_bar": "#282232bb",
+				"title_bar": "#141119bb",
+				"status_bar": "#141119bb",
+				"popover": "#1e1925ff",
+				"drop_target": "#504364ff",
+				"success": "#79e96dff",
+				"warning": "#e6e373ff",
+				"danger": "#e67373ff"
+			}
+		},
+		{
+			"name": "Dracula Solid",
+			"appearance": "dark",
+			"blur": false,
+			"colors": {
+				"foreground": "#f8f8f2ff",
+				"muted_foreground": "#a186c7ff",
+				"primary": "#C9A8F9FF",
+				"window_background": "#282a36ff",
+				"background": "#282a36ff",
+				"sidebar": "#0a080cff",
+				"muted": "#1c1d26ff",
+				"border": "#3c324bff",
+				"list_hover": "#463b57ff",
+				"list_active": "#322a3eff",
+				"tab_bar": "#282232ff",
+				"title_bar": "#141119ff",
+				"status_bar": "#141119ff",
+				"popover": "#1e1925ff",
+				"drop_target": "#504364ff",
+				"success": "#79e96dff",
+				"warning": "#e6e373ff",
+				"danger": "#e67373ff"
+			}
+		},
+		{
+			"name": "Dracula Light (Alucard)",
+			"appearance": "light",
+			"blur": false,
+			"colors": {
+				"foreground": "#1F1F1F",
+				"muted_foreground": "#353535ff",
+				"primary": "#836ed4ff",
+				"window_background": "#F5F5F5",
+				"background": "#F5F5F5",
+				"sidebar": "#EDEFF4ff",
+				"muted": "#dce0e8ff",
+				"border": "#d1c9efff",
+				"list_hover": "#ccd0daff",
+				"list_active": "#dce0e8ff",
+				"tab_bar": "#D5DAE4ff",
+				"title_bar": "#FEFEFEff",
+				"status_bar": "#FEFEFEff",
+				"popover": "#f6f6f6ff",
+				"drop_target": "#ACB0BE42",
+				"success": "#1b7108ff",
+				"warning": "#ccb517ff",
+				"danger": "#b83233ff"
+			}
+		}
+	]
+}

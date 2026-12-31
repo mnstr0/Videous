@@ -1,0 +1,74 @@
+[package]
+name = "videous"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "A local video player for Linux, modeled on KDE's Haruna"
+license = "GPL-3.0-or-later"
+publish = false
+
+# The Debian and Ubuntu package, made by `cargo deb` (see docs/RELEASING.md).
+[package.metadata.deb]
+maintainer = "mnstr0 <168396329+mnstr0@users.noreply.github.com>"
+copyright = "Videous contributors"
+extended-description = "A local video player with hardware decoding, HDR on Wayland, bit-perfect sound, playlist tabs and color themes."
+section = "video"
+# "$auto" stands for the libraries the program links against. The rest is only looked up while
+# it runs: what draws the window.
+depends = "$auto, libvulkan1, mesa-vulkan-drivers | vulkan-icd"
+recommends = "xdg-desktop-portal"
+assets = [
+	["target/release/videous", "usr/bin/", "755"],
+	["assets/videous.desktop", "usr/share/applications/", "644"],
+	["assets/videous.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+	["LICENSE", "usr/share/doc/videous/", "644"],
+	["THIRD_PARTY.md", "usr/share/doc/videous/", "644"],
+	["assets/licenses/*", "usr/share/doc/videous/", "644"],
+]
+
+[dependencies]
+# Draws the window. The same version as in Audious, whose widgets are in src/ui. Pinned exactly:
+# it is pre-1.0 and its API changes between releases.
+gpui = "=0.3.0"
+# The other half of GPUI: windows and input for each system. Always the same version as `gpui`.
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+# Lets GPUI hand us the window that the video goes below.
+raw-window-handle = "0.6"
+# Puts the video below the window, and asks for HDR.
+wayland-client = { version = "0.31", features = ["system"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# GPUI takes the pictures above the seek bar as images of this library.
+image = { version = "0.25", default-features = false }
+# Channels from other threads to the window.
+futures = "0.3"
+# Moves files to the trash and keeps the computer awake, through the desktop. GPUI uses the same version for file dialogs.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "inhibit", "trash"] }
+# Reads the lengths and tags of files with the FFmpeg libraries that mpv uses too. It is made to fit
+# the installed FFmpeg while building, and has to be raised for each new major version of FFmpeg.
+ffmpeg-sys-next = { version = "9.1", default-features = false, features = ["avformat"] }
+# Asks the system for its usual fonts. GPUI uses the same version.
+fontconfig-sys = { package = "yeslogic-fontconfig-sys", version = "6" }
+# The sound cards' own volume controls, for exclusive output.
+alsa = "0.11"
+# Asks PipeWire for a sound card over the desktop's message bus. GPUI uses the same version.
+zbus = { version = "5", default-features = false, features = ["async-io"] }
+# Ends the program properly on Ctrl+C and at logout.
+ctrlc = { version = "3", features = ["termination"] }
+# System calls that the Rust standard library does not offer.
+rustix = { version = "1", features = ["event", "fs"] }
+# Sets how the C libraries write numbers, which mpv depends on.
+libc = "0.2"
+# Turn the settings into JSON text and back, and read the theme files.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Messages on the terminal, for finding problems.
+log = "0.4"
+env_logger = "0.11"
+
+# Optimize GPUI even in debug builds, so the window moves smoothly.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Tools for working on Videous, started with `cargo xtask`. They aren't part of the player.
+[workspace]
+members = ["xtask"]
