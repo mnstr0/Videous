@@ -3,7 +3,7 @@
 A local video player for Linux, written in Rust and modeled on KDE's [Haruna](https://invent.kde.org/multimedia/haruna). Hardware decoding, real HDR, bit-perfect sound, playlist tabs, color themes, and the `W A S D` keys of its sister app, the music player [Audious](https://github.com/mnstr0/audious).
 
 <p align="center">
-	<img src="assets/screenshots/videous.png" alt="The Videous window in the One Dark theme: a playlist on the left, a video in the middle, the Now Playing panel with details of the file on the right, and the seek bar and status bar along the bottom" width="100%">
+	<img src="assets/screenshots/videous.png" alt="The Videous window in the One Dark theme: the library and a playlist on the left, a video in the middle, the Now Playing panel with details of the file on the right, and the seek bar and status bar along the bottom" width="100%">
 </p>
 
 ## Project status
