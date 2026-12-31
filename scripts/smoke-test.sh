@@ -142,7 +142,9 @@ done
 sleep 3
 picture "$OUT/screen.png"
 
-wtype -M ctrl q -m ctrl
+# The desktop has no keyboard until wtype adds one. Without the wait, the key can be down before
+# Videous has connected to that keyboard, and then it only hears the key being released.
+wtype -s 1000 -M ctrl q -m ctrl
 has_quit() { ! kill -0 "$PID" 2>/dev/null; }
 for _ in {1..50}; do
 	if has_quit; then
